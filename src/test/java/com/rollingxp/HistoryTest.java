@@ -1,8 +1,11 @@
 package com.rollingxp;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.runelite.api.Skill;
+import net.runelite.client.util.Filepath;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -186,9 +189,38 @@ public class HistoryTest
         assertEquals(300_000, s.onlineMillis(FIVE_MINUTES));
     }
 
+    private Tracker temporaryTracker()
+    {
+        return new Tracker(() -> Filepath.Unchecked.getRooted(temp.getRoot().toPath()));
+    }
+
+    @Test public void failedMigrationCannotOverwriteAnotherProfile()
+    {
+        Filepath root = Filepath.Unchecked.getRooted(temp.getRoot().toPath());
+        AtomicBoolean fail = new AtomicBoolean();
+        Tracker tracker = new Tracker(() ->
+        {
+            if (fail.getAndSet(true))
+            {
+                throw new IOException("Migration failed");
+            }
+            return root;
+        });
+        tracker.tick("main", 0, xp(1000, 0));
+        tracker.tick("main", 1000, xp(1100, 0));
+        tracker.tick("alt", 2000, xp(5000, 0));
+        assertNotNull(tracker.warning());
+        tracker.tick("alt", 3000, xp(5300, 0));
+        assertEquals(300, tracker.snapshot(5).gained(HOUR, MINING));
+        tracker.disconnect();
+        Tracker reloaded = temporaryTracker();
+        reloaded.tick("main", 4000, xp(1100, 0));
+        assertEquals(100, reloaded.snapshot(5).gained(HOUR, MINING));
+    }
+
     @Test public void logoutAndWorldHopDoNotCountOfflineTimeOrXp()
     {
-        Tracker tracker = new Tracker(temp.getRoot().toPath());
+        Tracker tracker = temporaryTracker();
         tracker.tick("main", 0, xp(1000, 5000));
         tracker.tick("main", 1000, xp(1100, 5025));
         tracker.tick("main", 5000, xp(1100, 5025));
@@ -206,8 +238,7 @@ public class HistoryTest
 
     @Test public void restartAccountChangeAndWeekExpiry()
     {
-        Path dir = temp.getRoot().toPath();
-        Tracker tracker = new Tracker(dir);
+        Tracker tracker = temporaryTracker();
         tracker.tick("main", 0, xp(9000, 0));
         tracker.tick("main", 1000, xp(9100, 0));
         tracker.tick("main", 4000, xp(9100, 0));
@@ -215,7 +246,7 @@ public class HistoryTest
         assertEquals(0, tracker.snapshot(5).gained(WEEK, History.TOTAL));
         tracker.tick("alt", 6000, xp(30001, 30000));
         tracker.disconnect();
-        tracker = new Tracker(dir);
+        tracker = temporaryTracker();
         tracker.tick("main", 7000, xp(9500, 10));
         assertEquals(100, tracker.snapshot(5).gained(WEEK, History.TOTAL));
         assertEquals(3000, tracker.snapshot(5).duration(HOUR, MINING, true, true));
@@ -227,7 +258,7 @@ public class HistoryTest
         tracker.tick("main", WEEK.millis + HOUR.millis + 15_000, xp(105, 10));
         assertEquals(100, tracker.snapshot(5).gained(WEEK, History.TOTAL));
         tracker.disconnect();
-        tracker = new Tracker(dir);
+        tracker = temporaryTracker();
         tracker.tick("main", WEEK.millis + HOUR.millis + 20_000, xp(105, 10));
         assertEquals(100, tracker.snapshot(5).gained(WEEK, MINING));
         assertNull(tracker.warning());
@@ -249,14 +280,13 @@ public class HistoryTest
 
     @Test public void unreadableFileIsPreserved() throws Exception
     {
-        Path dir = temp.getRoot().toPath();
-        Tracker tracker = new Tracker(dir);
+        Tracker tracker = temporaryTracker();
         tracker.tick("main", 0, xp(0, 0));
         tracker.disconnect();
         Path file = temp.getRoot().listFiles()[0].toPath();
         byte[] bad = {1, 2, 3};
         Files.write(file, bad);
-        tracker = new Tracker(dir);
+        tracker = temporaryTracker();
         tracker.tick("main", 100, xp(0, 0));
         assertNotNull(tracker.warning());
         tracker.disconnect();

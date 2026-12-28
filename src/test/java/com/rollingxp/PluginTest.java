@@ -2,6 +2,7 @@ package com.rollingxp;
 
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -50,6 +51,8 @@ public class PluginTest
         }
         PluginDescriptor descriptor = RollingXpPlugin.class.getAnnotation(PluginDescriptor.class);
         assertEquals("Better XP Tracker", descriptor.name());
+        assertEquals("better-xp-tracker", descriptor.internalName());
+        assertEquals("rolling-xp", descriptor.legacyDataDirectory());
         assertEquals(descriptor.name(), hub.getProperty("displayName"));
         assertEquals(RollingXpPlugin.class.getName(), hub.getProperty("plugins"));
         assertArrayEquals(descriptor.tags(), hub.getProperty("tags").split(","));
@@ -57,9 +60,25 @@ public class PluginTest
 
     @Test public void toolbarAndLoginLifecycle() throws Exception
     {
-        Path directory = RuneLite.RUNELITE_DIR.toPath().resolve("rolling-xp");
-        assertTrue(directory.toAbsolutePath().startsWith(Path.of("build/test-home").toAbsolutePath()));
+        Path legacy = RuneLite.RUNELITE_DIR.toPath().resolve("rolling-xp");
+        Path directory = RuneLite.PLUGIN_DATA.resolve("better-xp-tracker");
+        Path testHome = Path.of("build/test-home").toAbsolutePath();
+        assertTrue(directory.toAbsolutePath().startsWith(testHome));
+        assertTrue(legacy.toAbsolutePath().startsWith(testHome));
+        // A previous run may have left an empty directory in the isolated test home.
+        Files.deleteIfExists(directory);
+        Files.createDirectories(legacy);
         String profile = UUID.randomUUID().toString();
+        String filename = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            profile.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".bin";
+        History previous = new History();
+        int[] gains = new int[Skill.values().length];
+        gains[Skill.AGILITY.ordinal()] = 50;
+        previous.sample(System.currentTimeMillis() - 60_000, gains);
+        try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(legacy.resolve(filename))))
+        {
+            previous.write(out);
+        }
         when(config.getRSProfileKey()).thenReturn(profile);
         when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
         when(client.getSkillExperience(Skill.AGILITY)).thenReturn(1000, 1100, 9000, 9025);
@@ -98,15 +117,14 @@ public class PluginTest
         SwingUtilities.invokeAndWait(plugin::shutDown);
         verify(toolbar).removeNavigation(added.getValue());
         verify(client, times(4)).getSkillExperience(Skill.AGILITY);
-        String filename = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
-            profile.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".bin";
+        assertFalse(Files.exists(legacy));
         Path file = directory.resolve(filename);
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file))))
         {
             long now = System.currentTimeMillis();
             History.Snapshot snapshot = History.read(in, now).snapshot(now, 5);
-            assertEquals(125, snapshot.gained(Period.HOUR, Skill.AGILITY));
-            assertEquals(125, snapshot.gained(Period.HOUR, History.TOTAL));
+            assertEquals(175, snapshot.gained(Period.HOUR, Skill.AGILITY));
+            assertEquals(175, snapshot.gained(Period.HOUR, History.TOTAL));
         }
         Files.delete(file);
     }

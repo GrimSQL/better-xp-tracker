@@ -6,11 +6,11 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.StandardCopyOption;
 import java.util.Base64;
 import net.runelite.api.Skill;
+import net.runelite.client.util.Filepath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,8 +18,16 @@ import org.slf4j.LoggerFactory;
 final class Tracker
 {
     private static final Logger LOG = LoggerFactory.getLogger(Tracker.class);
-    private final Path directory;
-    private Path file;
+
+    @FunctionalInterface
+    interface Directory
+    {
+        Filepath get() throws IOException;
+    }
+
+    private final Directory pluginDirectory;
+    private Filepath directory;
+    private Filepath file;
     private History history;
     private int[] previous;
     private String profile;
@@ -28,9 +36,9 @@ final class Tracker
     private boolean readFailed;
     private boolean saveFailed;
 
-    Tracker(Path directory)
+    Tracker(Directory pluginDirectory)
     {
-        this.directory = directory;
+        this.pluginDirectory = pluginDirectory;
     }
 
     void tick(String key, long now, int[] xp)
@@ -40,10 +48,9 @@ final class Tracker
             disconnect();
             profile = key;
             String name = Base64.getUrlEncoder().withoutPadding().encodeToString(key.getBytes(StandardCharsets.UTF_8));
-            file = directory.resolve(name + ".bin");
             readFailed = false;
             saveFailed = false;
-            history = load(now);
+            history = load(name + ".bin", now);
             lastSave = now;
             lastSample = now;
         }
@@ -101,15 +108,22 @@ final class Tracker
         }
     }
 
-    private History load(long now)
+    private History load(String filename, long now)
     {
-        if (Files.notExists(file))
+        file = null;
+        try
         {
-            return new History();
-        }
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file))))
-        {
-            return History.read(in, now);
+            // RuneLite resolves and migrates the data directory on the background queue.
+            directory = pluginDirectory.get();
+            file = directory.joinSegment(filename);
+            try (DataInputStream in = new DataInputStream(new BufferedInputStream(file.openInputStream())))
+            {
+                return History.read(in, now);
+            }
+            catch (NoSuchFileException firstRun)
+            {
+                return new History();
+            }
         }
         catch (IOException | IllegalArgumentException e)
         {
@@ -129,20 +143,20 @@ final class Tracker
         }
         try
         {
-            Files.createDirectories(directory);
-            Path temp = Files.createTempFile(directory, "history", ".tmp");
+            directory.createDirectories();
+            Filepath temp = directory.createTempFile("history", ".tmp");
             try
             {
-                try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(temp))))
+                try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(temp.openOutputStream())))
                 {
                     history.write(out);
                 }
-                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                temp.moveTo(file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 saveFailed = false;
             }
             finally
             {
-                Files.deleteIfExists(temp);
+                temp.deleteIfExists();
             }
         }
         catch (IOException e)

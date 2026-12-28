@@ -494,7 +494,7 @@ final class RollingXpPanel extends PluginPanel
         status.setForeground(warning != null ? Color.YELLOW : ColorScheme.LIGHT_GRAY_COLOR);
         status.setToolTipText(warning == null
             ? "Only XP observed on this device counts. Periods roll forward in real time."
-            : "<html>Check the RuneLite client log and access to .runelite/rolling-xp.<br>"
+            : "<html>Check the RuneLite client log and access to .runelite/plugin-data/better-xp-tracker.<br>"
                 + "Back up the affected file before restoring it, then restart the plugin.</html>");
         if (!detailed)
         {

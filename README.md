@@ -53,7 +53,7 @@ Auto-pause defaults to 5 minutes. The threshold is shared across skills and can 
 
 Only XP changes observed in this client count. Login, world hops and profile switches set a fresh baseline. XP earned on mobile or while the plugin was disabled cannot be assigned to a precise time and is excluded.
 
-The plugin writes local files per RuneScape profile under `.runelite/rolling-xp/`. A save runs every minute and on logout, shutdown or disable. Version 1.2 imports available history from earlier versions automatically. To keep a backup in the old format, close RuneLite and copy the folder before upgrading.
+The plugin stores history locally per RuneScape profile in `.runelite/plugin-data/better-xp-tracker/` using RuneLite's Filepath API. A save runs every minute and on logout, shutdown or disable. On first access, RuneLite moves an existing `.runelite/rolling-xp/` folder to the new location if the destination does not already exist. If both folders exist, the new one takes precedence and the old one remains untouched. For a backup, close RuneLite and copy the history folder before upgrading.
 
 Detailed gains are retained for 14 days plus one hour so the previous week can be compared and timers crossing its start can be calculated. The archive keeps 15-minute XP summaries and personal record curves beyond that period. Inactive profiles are pruned on reuse. If a history file cannot be read, the plugin leaves it alone and tracks in memory until restarted. No external service is required.
 

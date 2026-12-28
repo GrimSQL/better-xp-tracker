@@ -9,7 +9,6 @@ import net.runelite.api.GameState;
 import net.runelite.api.Skill;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
-import net.runelite.client.RuneLite;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ClientShutdown;
@@ -23,6 +22,8 @@ import net.runelite.client.util.ImageUtil;
 
 @PluginDescriptor(
     name = "Better XP Tracker",
+    internalName = "better-xp-tracker",
+    legacyDataDirectory = "rolling-xp",
     description = "Compare XP rates, track goals and review personal records across sessions",
     tags = {"xp", "experience", "tracker", "rolling", "rates", "history", "skills", "graph", "goals", "records", "timer"}
 )
@@ -34,7 +35,7 @@ public class RollingXpPlugin extends Plugin
     @Inject private ConfigManager config;
     @Inject private ScheduledExecutorService executor;
 
-    private final Tracker tracker = new Tracker(RuneLite.RUNELITE_DIR.toPath().resolve("rolling-xp"));
+    private final Tracker tracker = new Tracker(this::getPluginDirectory);
     private NavigationButton button;
     private volatile RollingXpPanel panel;
     private boolean syncing;
