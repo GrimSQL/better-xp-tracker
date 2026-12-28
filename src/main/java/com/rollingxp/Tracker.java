@@ -72,7 +72,14 @@ final class Tracker
 
     History.Snapshot snapshot(int pauseMinutes)
     {
-        return history.snapshot(lastSample, pauseMinutes, previous);
+        History.Snapshot snapshot = history.snapshot(lastSample, pauseMinutes, previous);
+        snapshot.profile = profile;
+        return snapshot;
+    }
+
+    AnalysisQuery.Result query(String key, long start, long end, int bins, boolean online, boolean pause)
+    {
+        return previous == null || !profile.equals(key) ? null : history.query(start, end, bins, online, pause);
     }
 
     String warning()

@@ -58,15 +58,24 @@ public class PluginTest
         verify(toolbar).addNavigation(added.capture());
         assertEquals(20, added.getValue().getIcon().getWidth());
         assertTrue(added.getValue().getPanel() instanceof RollingXpPanel);
+        RollingXpPanel panel = (RollingXpPanel) added.getValue().getPanel();
         for (GameState state : new GameState[]{GameState.LOGGING_IN, GameState.HOPPING})
         {
             GameStateChanged change = new GameStateChanged();
             change.setGameState(state);
             bus.post(change);
+            if (state == GameState.HOPPING)
+            {
+                SwingUtilities.invokeAndWait(() -> assertEquals(profile, panel.profile()));
+            }
             bus.post(new GameTick());
             bus.post(new GameTick());
             bus.post(new GameTick());
         }
+        GameStateChanged logout = new GameStateChanged();
+        logout.setGameState(GameState.LOGIN_SCREEN);
+        bus.post(logout);
+        SwingUtilities.invokeAndWait(() -> assertNull(panel.profile()));
         bus.unregister(plugin);
         SwingUtilities.invokeAndWait(plugin::shutDown);
         verify(toolbar).removeNavigation(added.getValue());

@@ -43,6 +43,51 @@ public class HistoryTest
         }
     }
 
+    @Test public void precedingRateUsesTheSameClockAndRequiresEnoughObservations()
+    {
+        History h = new History();
+        h.sample(0, xp(0, 0));
+        idle(h, 0, 100_000);
+        h.sample(100_000, xp(1000, 0));
+        idle(h, 100_000, 400_000);
+        h.sample(400_000, xp(1500, 20));
+        idle(h, 400_000, 600_000);
+        History.Snapshot s = h.snapshot(600_000, 1);
+        assertEquals(50.0, s.trend(FIVE_MINUTES, MINING, true, true), 0.001);
+        assertEquals(50.0, s.trend(FIVE_MINUTES, MINING, false, false), 0.001);
+        assertTrue(Double.isNaN(s.trend(FIVE_MINUTES, SMITHING, true, false)));
+        assertTrue(Double.isNaN(s.trend(HOUR, MINING, true, false)));
+        assertNull(s.previousTimeline(WEEK));
+        assertEquals(1000, s.previousTimeline(FIVE_MINUTES).gained(MINING, 29));
+        assertEquals(18_000, s.bestRate(MINING));
+        assertEquals(1500, h.query(300_000, 600_000, 17, true, true).gained(MINING));
+        assertEquals(90_000, h.query(300_000, 600_000, 17, true, true).rate(MINING));
+        assertEquals(62_000, h.query(120_000, 422_000, 19, true, true).duration(MINING));
+    }
+
+    @Test public void actionsNeedFiveConsistentNonTotalDrops()
+    {
+        History h = new History();
+        for (int i = 1; i <= 5; i++)
+        {
+            h.sample(i * 5000, xp(i % 2 + 19, i * 5));
+        }
+        History.Snapshot first = h.snapshot(25_000, 5);
+        assertEquals(5, first.actions(HOUR, MINING));
+        assertEquals(19.6, first.xpPerAction(HOUR, MINING), 0.001);
+        assertTrue(Double.isNaN(first.xpPerAction(HOUR, SMITHING)));
+        assertTrue(Double.isNaN(first.xpPerAction(HOUR, History.TOTAL)));
+        h.sample(30_000, xp(21, 0));
+        assertTrue(Double.isNaN(h.snapshot(30_000, 5).xpPerAction(HOUR, MINING)));
+        for (int i = 1; i <= 5; i++)
+        {
+            h.sample(400_000 + i * 1000, xp(20, 0));
+        }
+        History.Snapshot last = h.snapshot(405_000, 5);
+        assertEquals(5, last.actions(FIVE_MINUTES, MINING));
+        assertEquals(0, last.actions(HOUR, MINING));
+    }
+
     @Test public void cumulativeChartMatchesTableForEveryWindow()
     {
         History h = new History();

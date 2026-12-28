@@ -7,16 +7,21 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.awt.Graphics;
-import java.awt.event.FocusAdapter;
-import java.awt.event.FocusEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.text.NumberFormat;
+import java.util.EnumSet;
+import java.util.Objects;
+import java.util.Set;
+import javax.swing.JFrame;
+import javax.swing.WindowConstants;
+import net.runelite.client.util.ImageUtil;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
 import javax.swing.BorderFactory;
-import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.Icon;
@@ -51,16 +56,38 @@ final class RollingXpPanel extends PluginPanel
     private static final String GROUP = "rollingxp";
     private final JLabel status = label("", ColorScheme.LIGHT_GRAY_COLOR);
     private final JPanel content = new JPanel();
-    private final JLabel detail = heading("");
+    private final JButton detail;
     private final JLabel empty = label("No XP in this period.", ColorScheme.LIGHT_GRAY_COLOR);
-    private final Map<Period, Row> rows = new EnumMap<>(Period.class);
+    private final Map<Period, PeriodRow> rows = new EnumMap<>(Period.class);
     private final Map<Skill, SkillRow> skills = new EnumMap<>(Skill.class);
     private static final NumberFormat NUMBERS = NumberFormat.getIntegerInstance(Locale.US);
     private final XpChart chart = new XpChart();
     private final JButton gains = new JButton();
     private final JButton rates = new JButton();
     private final JButton settings = new JButton("Timers");
-    private final JLabel range = heading("");
+    private final Map<Skill, SkillDetails> details = new EnumMap<>(Skill.class);
+    private final Map<Skill, JPanel> groups = new EnumMap<>(Skill.class);
+    private final Set<Skill> pinned = EnumSet.noneOf(Skill.class);
+    private final Set<Skill> expanded = EnumSet.noneOf(Skill.class);
+    private final SkillIconManager icons;
+    private final ConfigManager config;
+    private final RollingXpConfig prefs;
+    private final GoalPanel goals;
+    private final JButton goalButton = button("Goals", "Set a level, XP, daily or weekly target");
+    private final JButton split = button("Split", "Show the distribution of all XP by skill");
+    private final JButton overviewToggle;
+    private final JButton range;
+    private final PeriodRow columns = new PeriodRow(null);
+    private final JPanel periods = stack();
+    private final JPanel overview = stack();
+    private final JPanel live = stack();
+    private final JPanel skillsBody = stack();
+    private AnalysisQuery query;
+    private AnalysisPanel analysis;
+    private JFrame frame;
+    private boolean distribution;
+    private boolean loading;
+    private boolean skipScroll;
     private boolean showRates = true;
     private final JPanel breakdown = new JPanel();
     private Period selected = Period.HOUR;
@@ -71,27 +98,42 @@ final class RollingXpPanel extends PluginPanel
     {
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setBorder(BorderFactory.createEmptyBorder(8, 10, 10, 10));
-        JPanel top = new JPanel(new BorderLayout());
+        this.icons = icons;
+        this.config = config;
+        RollingXpConfig registered = config.getConfig(RollingXpConfig.class);
+        prefs = registered == null ? new RollingXpConfig() {} : registered;
+        selected = prefs.period();
+        JPanel top = new JPanel(new BorderLayout(3, 0));
         top.setOpaque(false);
-        top.add(labelTitle("Rolling XP"), BorderLayout.WEST);
-        settings.setName("Timers");
-        settings.setToolTipText("Show or hide XP/h and auto-pause settings");
-        settings.setFont(FontManager.getRunescapeFont());
-        settings.setPreferredSize(new Dimension(70, 23));
-        top.add(settings, BorderLayout.EAST);
-        line(this, top, 23);
-        line(this, status, 19);
-        status.setFont(FontManager.getRunescapeSmallFont());
+        JButton title = overviewToggle = section("Rolling XP", "overview", overview);
+        title.setForeground(Color.WHITE);
+        top.add(title);
+        JPanel tools = new JPanel(new GridLayout(1, 2, 2, 0));
+        tools.setOpaque(false);
+        JButton analyze = button("Analyze", "Open a resizable chart and compare skills");
+        JButton records = button("Records", "Open personal records and long-term history");
+        analyze.addActionListener(e -> openAnalysis(false));
+        records.addActionListener(e -> openAnalysis(true));
+        tools.add(analyze);
+        tools.add(records);
+        tools.setPreferredSize(new Dimension(115, 23));
+        top.add(tools, BorderLayout.EAST);
+        line(content, top, 24);
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
         content.setOpaque(false);
         content.setAlignmentX(LEFT_ALIGNMENT);
+        line(this, status, 19);
         add(content);
+        status.setFont(FontManager.getRunescapeSmallFont());
+        content.add(overview);
 
         Map<Skill, Icon> images = new EnumMap<>(Skill.class);
         for (Skill s : Skill.values())
         {
             images.put(s, new ImageIcon(icons.getSkillImage(s, true)));
         }
+        chart.setIcons(images);
+        Icon totalIcon = new ImageIcon(ImageUtil.resizeImage(ImageUtil.loadImageResource(getClass(), "icon.png"), 16, 16));
         skill.addItem("Total");
         Arrays.stream(Skill.values())
             .sorted(Comparator.comparing(Skill::getName)).forEach(s ->
@@ -107,23 +149,61 @@ final class RollingXpPanel extends PluginPanel
                 super.getListCellRendererComponent(list, value, i, chosen, focus);
                 Skill s = choices.get(value);
                 setText(name(s));
-                setIcon(s == null ? null : images.get(s));
-                setFont(FontManager.getRunescapeFont());
-                setBorder(BorderFactory.createEmptyBorder(3, 5, 3, 5));
+                setIcon(s == null ? totalIcon : images.get(s));
+                setFont(i < 0 && name(s).length() > 9 ? FontManager.getRunescapeSmallFont() : FontManager.getRunescapeFont());
+                setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 2));
                 return this;
             }
         });
         skill.setMaximumRowCount(8);
         skill.setToolTipText("Compare total XP or one skill across all periods.");
         skill.getAccessibleContext().setAccessibleName("Skill");
-        skill.addActionListener(e -> showChart());
-        line(content, skill, 28);
-        JPanel options = new JPanel();
-        options.setLayout(new BoxLayout(options, BoxLayout.Y_AXIS));
-        options.setOpaque(false);
-        options.setAlignmentX(LEFT_ALIGNMENT);
+        skill.addActionListener(e ->
+        {
+            if (loading)
+            {
+                return;
+            }
+            Skill focus = focus();
+            if (profile() != null && profile().equals(config.getRSProfileKey()))
+            {
+                config.setRSProfileConfiguration(GROUP, "lastSkill", focus == null ? "TOTAL" : focus.name());
+            }
+            if (!skipScroll)
+            {
+                showChart();
+            }
+        });
+        JPanel selectors = new JPanel(new BorderLayout(3, 0));
+        selectors.setOpaque(false);
+        selectors.add(skill);
+        JPanel actions = new JPanel(new GridLayout(1, 2, 2, 0));
+        actions.setOpaque(false);
+        actions.add(goalButton);
+        settings.setName("Timers");
+        settings.setToolTipText("Adjust XP/h and automatic pause. See the plugin cog for display options.");
+        style(settings);
+        actions.add(settings);
+        actions.setPreferredSize(new Dimension(88, 24));
+        selectors.add(actions, BorderLayout.EAST);
+        line(overview, selectors, 27);
+        JPanel options = stack();
         options.setVisible(false);
-        content.add(options);
+        overview.add(options);
+        goals = new GoalPanel(config, icons, this::refresh);
+        goals.setVisible(false);
+        goalButton.addActionListener(e ->
+        {
+            if (goals.isVisible())
+            {
+                goals.setVisible(false);
+                goalButton.setText("Goals");
+            }
+            else
+            {
+                editGoal(focus());
+            }
+        });
         settings.addActionListener(e ->
         {
             options.setVisible(!options.isVisible());
@@ -161,6 +241,7 @@ final class RollingXpPanel extends PluginPanel
         minutes.getAccessibleContext().setAccessibleName("Minutes without XP before pausing");
         minutes.addChangeListener(e ->
         {
+            if (loading) { return; }
             pauseMinutes = (int) minutes.getValue();
             config.setConfiguration(GROUP, "minutes", pauseMinutes);
         });
@@ -172,66 +253,139 @@ final class RollingXpPanel extends PluginPanel
         timeout.add(label("min", Color.WHITE), BorderLayout.EAST);
         controls.add(timeout, BorderLayout.EAST);
         line(options, controls, 24);
+        overview.add(goals);
         timer.setFont(FontManager.getRunescapeSmallFont());
-        JPanel chartTitle = new JPanel(new BorderLayout());
+        JPanel chartTitle = new JPanel(new BorderLayout(0, 0));
         chartTitle.setOpaque(false);
-        chartTitle.add(range, BorderLayout.WEST);
+        range = section("Graph", "graph", live);
+        chartTitle.add(range);
         chartTitle.add(timer, BorderLayout.EAST);
-        line(content, chartTitle, 25);
+        line(content, chartTitle, 22);
         JPanel metrics = new JPanel(new GridLayout(1, 2, 1, 0));
         metrics.setOpaque(false);
         for (JButton metric : new JButton[]{gains, rates})
         {
             metric.setName(metric == rates ? "XP/h" : "XP gained");
             metric.setToolTipText(metric == rates ? "Chart XP/h for each interval" : "Chart cumulative XP gained");
-            metric.setFont(FontManager.getRunescapeBoldFont());
-            metric.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            metric.setBorder(BorderFactory.createEmptyBorder());
+            style(metric);
             metric.addActionListener(e ->
             {
+                distribution = false;
                 showRates = metric == rates;
                 refresh();
             });
             metrics.add(metric);
         }
-        line(content, metrics, 34);
+        JPanel metricBar = new JPanel(new BorderLayout(1, 0));
+        metricBar.setOpaque(false);
+        metricBar.add(metrics);
+        split.setPreferredSize(new Dimension(35, 25));
+        split.addActionListener(e ->
+        {
+            distribution = true;
+            refresh();
+        });
+        metricBar.add(split, BorderLayout.EAST);
+        line(live, metricBar, 26);
         chart.setAlignmentX(LEFT_ALIGNMENT);
-        content.add(chart);
-        content.add(Box.createVerticalStrut(4));
-        JPanel header = new JPanel(new GridLayout(1, 3));
-        header.setOpaque(false);
-        header.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
-        header.add(heading("Last"));
-        header.add(right(heading("XP gained")));
-        header.add(right(heading("XP/h")));
-        line(content, header, 23);
+        live.add(chart);
+        content.add(live);
+        columns.sizeFor(prefs.compact(), prefs.trends());
+        columns.setToolTipText("Show or hide all ten rolling periods");
+        columns.getAccessibleContext().setAccessibleName("Time periods");
+        columns.addActionListener(e -> toggle("periods", periods, columns));
+        restoreSection("periods", periods, columns);
+        content.add(columns);
         for (Period p : Period.values())
         {
-            Row row = new Row(p.label);
+            PeriodRow row = new PeriodRow(p);
+            row.sizeFor(prefs.compact(), prefs.trends());
             row.addActionListener(e ->
             {
                 selected = p;
+                if (!live.isVisible())
+                {
+                    toggle("graph", live, range);
+                }
                 showChart();
             });
             rows.put(p, row);
-            line(content, row, 21);
-            content.add(Box.createVerticalStrut(1));
+            periods.add(row);
         }
-        content.add(Box.createVerticalStrut(7));
-        line(content, detail, 22);
-        line(content, empty, 24);
+        content.add(periods);
+        detail = section("Skills", "skills", skillsBody);
+        line(content, detail, 23);
+        line(skillsBody, empty, 24);
         breakdown.setLayout(new BoxLayout(breakdown, BoxLayout.Y_AXIS));
         breakdown.setOpaque(false);
         breakdown.setAlignmentX(LEFT_ALIGNMENT);
-        content.add(breakdown);
+        skillsBody.add(breakdown);
+        content.add(skillsBody);
         for (Skill s : Skill.values())
         {
             SkillRow row = new SkillRow(s, icons.getSkillImage(s));
-            row.addActionListener(e -> skill.setSelectedItem(s.getName()));
+            row.onPin(() -> pin(s));
+            row.addActionListener(e ->
+            {
+                if (!expanded.remove(s))
+                {
+                    expanded.add(s);
+                }
+                skipScroll = true;
+                skill.setSelectedItem(s.getName());
+                skipScroll = false;
+                refresh();
+                if (expanded.contains(s))
+                {
+                    reveal(groups.get(s));
+                }
+            });
             skills.put(s, row);
-            line(breakdown, row, 70);
+            JPanel group = stack();
+            groups.put(s, group);
+            group.add(row);
+            breakdown.add(group);
         }
         updateHistory(null, null);
+    }
+
+    private Skill focus()
+    {
+        return choices.get(skill.getSelectedItem());
+    }
+
+    private void pin(Skill s)
+    {
+        if (profile() == null || !profile().equals(config.getRSProfileKey()))
+        {
+            return;
+        }
+        if (!pinned.remove(s))
+        {
+            pinned.add(s);
+        }
+        config.setRSProfileConfiguration(GROUP, "pinned", pinned.stream().map(Skill::name)
+            .collect(java.util.stream.Collectors.joining(",")));
+        refresh();
+    }
+
+    private void editGoal(Skill selectedSkill)
+    {
+        if (!overview.isVisible())
+        {
+            overview.setVisible(true);
+            overviewToggle.setSelected(false);
+            config.setConfiguration(GROUP, "hideoverview", false);
+        }
+        goals.select(selectedSkill);
+        goals.setVisible(true);
+        goalButton.setText("Done");
+        reveal(goals);
+    }
+
+    private static void reveal(JComponent row)
+    {
+        SwingUtilities.invokeLater(() -> row.scrollRectToVisible(new java.awt.Rectangle(0, 0, row.getWidth(), row.getHeight())));
     }
 
     private void showChart()
@@ -252,10 +406,44 @@ final class RollingXpPanel extends PluginPanel
 
     void updateHistory(History.Snapshot data, String message)
     {
+        if (data == null || snapshot == null || !Objects.equals(profile(), data.profile()))
+        {
+            closeAnalysis();
+            pinned.clear();
+            expanded.clear();
+            goals.setVisible(false);
+            goalButton.setText("Goals");
+            loading = true;
+            String selectedName = "Total";
+            if (data != null && data.profile() != null && data.profile().equals(config.getRSProfileKey()))
+            {
+                String saved = config.getRSProfileConfiguration(GROUP, "pinned");
+                String previous = config.getRSProfileConfiguration(GROUP, "lastSkill");
+                for (Skill s : Skill.values())
+                {
+                    if (saved != null && Arrays.asList(saved.split(",")).contains(s.name()))
+                    {
+                        pinned.add(s);
+                    }
+                    if (prefs.rememberSkill() && s.name().equals(previous))
+                    {
+                        selectedName = s.getName();
+                    }
+                }
+            }
+            skill.setSelectedItem(selectedName);
+            selected = prefs.period();
+            loading = false;
+        }
         snapshot = data;
         warning = message;
         settings.setVisible(data != null);
         content.setVisible(data != null);
+        status.setVisible(data == null || message != null);
+        if (data == null)
+        {
+            goals.updateHistory(null, selected, online.isSelected(), pause.isSelected());
+        }
         refresh();
     }
 
@@ -275,10 +463,20 @@ final class RollingXpPanel extends PluginPanel
         minutes.setEnabled(idle);
         boolean paused = idle && !snapshot.running(focus);
         range.setText("Last " + selected.label);
-        timer.setText(!playing ? "Real time" : !idle ? "Logged in"
-            : paused ? "Paused" : "Active " + duration(snapshot.duration(selected, focus, true, true)));
-        timer.setToolTipText(paused ? "Timer resumes on the next XP gain." : "Change the XP/h basis under Timers.");
+        double change = snapshot.trend(selected, focus, playing, idle);
+        String delta = prefs.trends() && Double.isFinite(change) && !paused
+            ? SkillRow.trendText(change) + "   " : "";
+        timer.setText(delta + (!playing ? "Real time" : !idle ? "Logged in"
+            : paused ? "Paused" : "Active " + duration(snapshot.duration(selected, focus, true, true))));
+        timer.setToolTipText(paused ? "Timer resumes on the next XP gain." : "XP/h change vs previous period and time counted. Change the basis under Timers.");
         timer.setForeground(paused ? XpChart.GOLD : ColorScheme.LIGHT_GRAY_COLOR);
+        goals.updateHistory(snapshot, selected, playing, idle);
+        if (analysis != null)
+        {
+            analysis.setSkillColors(prefs.colors());
+            analysis.updateHistory(snapshot, playing, idle);
+        }
+        chart.setOptions(distribution, prefs.comparison(), prefs.colors(), prefs.animations());
         chart.showData(snapshot, selected, focus, playing, idle, showRates);
         long age = snapshot.now - snapshot.since;
         status.setText(warning != null ? warning : age < Period.WEEK.millis
@@ -288,44 +486,64 @@ final class RollingXpPanel extends PluginPanel
             ? "Only XP observed on this device counts. Periods roll forward in real time."
             : "<html>Check the RuneLite client log and access to .runelite/rolling-xp.<br>"
                 + "Back up the affected file before restoring it, then restart the plugin.</html>");
+        boolean compact = prefs.compact();
+        boolean trends = prefs.trends();
+        columns.sizeFor(compact, trends);
+        columns.setToolTipText("Show or hide periods. " + status.getText() + ". Hover a row for exact values.");
         for (Period p : Period.values())
         {
-            Row row = rows.get(p);
-            long gain = snapshot.gained(p, focus);
-            long rate = snapshot.rate(p, focus, playing, idle);
-            long elapsed = snapshot.duration(p, focus, playing, idle);
-            String amountText = format(gain);
-            String rateText = elapsed == 0 ? "-" : format(rate);
-            row.amount.setText(amountText);
-            row.rate.setText(rateText);
-            row.highlight(p == selected);
-            if (p == selected)
-            {
-                metric(gains, amountText + " XP", !showRates, XpChart.GOLD);
-                metric(rates, rateText + " XP/h", showRates, XpChart.MINT);
-            }
-            row.setToolTipText("<html>" + name(focus) + " in the last " + p.label + "<br>"
-                + NUMBERS.format(gain) + " XP gained<br>" + (elapsed == 0 ? "Waiting for timer"
-                : NUMBERS.format(rate) + " XP/h over " + duration(elapsed))
-                + "<br>Click to chart this period</html>");
+            PeriodRow row = rows.get(p);
+            row.sizeFor(compact, trends);
+            row.update(snapshot, selected, focus, playing, idle);
         }
-        detail.setText("XP by skill  /  Last " + selected.label);
+        long hourly = snapshot.rate(selected, focus, playing, idle);
+        String rate = snapshot.duration(selected, focus, playing, idle) == 0 ? "-" : metricText(hourly);
+        metric(gains, metricText(snapshot.gained(selected, focus)) + " XP", !distribution && !showRates, XpChart.GOLD);
+        metric(rates, rate + " XP/h", !distribution && showRates, SkillPalette.color(focus, !prefs.colors()));
+        metric(split, "Split", distribution, XpChart.GOLD);
+        detail.setText("Skills  /  Last " + selected.label);
         Skill[] sorted = skills.keySet().toArray(new Skill[0]);
-        Arrays.sort(sorted, Comparator.comparingLong((Skill s) -> snapshot.gained(selected, s)).reversed());
+        Arrays.sort(sorted, Comparator.comparing((Skill s) -> !pinned.contains(s))
+            .thenComparing(Comparator.comparingLong((Skill s) -> snapshot.gained(selected, s)).reversed()));
         int count = 0;
         for (Skill s : sorted)
         {
             SkillRow row = skills.get(s);
-            long gain = snapshot.gained(selected, s);
-            row.setVisible(gain > 0);
-            if (gain > 0)
+            JPanel group = groups.get(s);
+            Goal.Progress goal = goals.progress(s);
+            boolean visible = pinned.contains(s) || s == focus || goal != null
+                || snapshot.gained(selected, s) > 0 && (!idle || prefs.showPaused() || snapshot.running(s));
+            group.setVisible(visible);
+            if (!visible)
             {
-                if (breakdown.getComponent(count) != row)
+                continue;
+            }
+            if (breakdown.getComponent(count) != group)
+            {
+                breakdown.setComponentZOrder(group, count);
+            }
+            count++;
+            boolean open = expanded.contains(s);
+            row.setCompact(compact);
+            row.setShowTrends(trends);
+            row.setVirtualLevels(prefs.virtual());
+            row.update(snapshot, selected, focus, playing, idle, pinned.contains(s), open, prefs.bars(), !prefs.colors(), goal);
+            if (open)
+            {
+                SkillDetails extra = details.computeIfAbsent(s, k ->
                 {
-                    breakdown.setComponentZOrder(row, count);
-                }
-                count++;
-                row.update(snapshot, selected, focus, playing, idle);
+                    SkillDetails view = new SkillDetails(k, () -> editGoal(k));
+                    group.add(view);
+                    return view;
+                });
+                extra.setVisible(true);
+                extra.setAnimations(prefs.animations());
+                extra.setVirtualLevels(prefs.virtual());
+                extra.update(snapshot, selected, playing, idle, !prefs.colors(), goal);
+            }
+            else if (details.containsKey(s))
+            {
+                details.get(s).setVisible(false);
             }
         }
         empty.setVisible(count == 0);
@@ -333,9 +551,107 @@ final class RollingXpPanel extends PluginPanel
         repaint();
     }
 
+    void reloadPreferences(String key)
+    {
+        if (key.startsWith("hide"))
+        {
+            return;
+        }
+        loading = true;
+        online.setSelected(prefs.online());
+        pause.setSelected(prefs.pause());
+        pauseMinutes = Math.max(1, Math.min(60, prefs.minutes()));
+        minutes.setValue(pauseMinutes);
+        if ("period".equals(key))
+        {
+            selected = prefs.period();
+        }
+        loading = false;
+        refresh();
+    }
+
+    String profile()
+    {
+        return snapshot == null ? null : snapshot.profile();
+    }
+
+    void setQuery(AnalysisQuery query)
+    {
+        this.query = query;
+    }
+
+    private void openAnalysis(boolean records)
+    {
+        if (snapshot == null || query == null)
+        {
+            return;
+        }
+        JFrame window = prepareAnalysis(records);
+        window.setVisible(true);
+        if ((window.getExtendedState() & JFrame.ICONIFIED) != 0)
+        {
+            window.setExtendedState(window.getExtendedState() & ~JFrame.ICONIFIED);
+        }
+        window.toFront();
+    }
+
+    JFrame prepareAnalysis(boolean records)
+    {
+        if (frame == null)
+        {
+            frame = new JFrame("Rolling XP");
+            frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+            frame.setMinimumSize(new Dimension(780, 530));
+            frame.setIconImage(ImageUtil.loadImageResource(getClass(), "icon.png"));
+            analysis = new AnalysisPanel(icons, query);
+            frame.setContentPane(analysis);
+            frame.pack();
+            frame.setLocationRelativeTo(this);
+            frame.addWindowListener(new WindowAdapter()
+            {
+                @Override public void windowClosed(WindowEvent e)
+                {
+                    if (frame == e.getWindow())
+                    {
+                        frame = null;
+                        analysis = null;
+                    }
+                }
+            });
+        }
+        analysis.setSkillColors(prefs.colors());
+        analysis.select(selected, focus());
+        analysis.updateHistory(snapshot, online.isSelected(), online.isSelected() && pause.isSelected());
+        if (records)
+        {
+            analysis.showRecords();
+        }
+        return frame;
+    }
+
+    void closeAnalysis()
+    {
+        if (frame != null)
+        {
+            frame.dispose();
+            frame = null;
+            analysis = null;
+        }
+    }
+
+    private static String metricText(long n)
+    {
+        if (n < 100_000)
+        {
+            return format(n);
+        }
+        return SkillRow.compact(n);
+    }
+
     private static void metric(JButton button, String text, boolean selected, Color color)
     {
         button.setText(text);
+        button.setFont(FontManager.getRunescapeBoldFont());
         button.setForeground(selected ? color : Color.WHITE);
         button.setBorder(BorderFactory.createMatteBorder(0, 0, 2, 0, selected ? color : ColorScheme.MEDIUM_GRAY_COLOR));
     }
@@ -349,7 +665,7 @@ final class RollingXpPanel extends PluginPanel
         return String.format(Locale.US, "%.2f%s", n / (n >= 1_000_000_000 ? 1e9 : 1e6), n >= 1_000_000_000 ? "B" : "M");
     }
 
-    private static String duration(long millis)
+    static String duration(long millis)
     {
         long minutes = millis / 60_000;
         if (minutes == 0)
@@ -384,83 +700,86 @@ final class RollingXpPanel extends PluginPanel
         return label;
     }
 
-    private static JLabel right(JLabel label)
+    private static JPanel stack()
     {
-        label.setHorizontalAlignment(SwingConstants.RIGHT);
-        return label;
+        JPanel panel = new JPanel();
+        panel.setOpaque(false);
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setAlignmentX(LEFT_ALIGNMENT);
+        return panel;
     }
 
-    private static JLabel heading(String text)
+    private static void style(JButton button)
     {
-        JLabel label = labelTitle(text);
-        label.setForeground(ColorScheme.BRAND_ORANGE);
-        return label;
+        button.setFont(FontManager.getRunescapeFont());
+        button.setBorder(BorderFactory.createEmptyBorder(0, 1, 0, 1));
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 
-    private static JLabel labelTitle(String text)
+    private static JButton button(String name, String tip)
     {
-        JLabel label = label(text, Color.WHITE);
-        label.setFont(FontManager.getRunescapeBoldFont());
-        return label;
+        JButton button = new JButton(name);
+        style(button);
+        button.setName(name);
+        button.setToolTipText(tip);
+        return button;
     }
 
-    private static final class Row extends JButton
+    static void chevron(Graphics g, int x, int y, boolean closed)
     {
-        private static final Color SELECTED = new Color(0x323232);
-        private static final Color HOVER = new Color(0x343434);
-        final JLabel title;
-        final JLabel amount = right(label("", Color.WHITE));
-        final JLabel rate = right(label("", ColorScheme.LIGHT_GRAY_COLOR));
-        private boolean highlighted;
-
-        Row(String text)
+        g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
+        for (int i = 0; i < 2; i++)
         {
-            title = label(text, Color.WHITE);
-            setName(text);
-            getAccessibleContext().setAccessibleName(text);
-            setLayout(new GridLayout(1, 3));
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
-            setContentAreaFilled(false);
-            setOpaque(false);
-            setRolloverEnabled(true);
-            add(title, BorderLayout.WEST);
-            add(amount, BorderLayout.EAST);
-            add(rate);
-            getModel().addChangeListener(e -> paintState());
-            addFocusListener(new FocusAdapter()
+            if (closed)
             {
-                @Override public void focusGained(FocusEvent e) { paintState(); }
-                @Override public void focusLost(FocusEvent e) { paintState(); }
-            });
-        }
-
-        void highlight(boolean value)
-        {
-            highlighted = value;
-            title.setForeground(value ? XpChart.GOLD : Color.WHITE);
-            title.setFont(value ? FontManager.getRunescapeBoldFont() : FontManager.getRunescapeFont());
-            rate.setForeground(value ? XpChart.MINT : ColorScheme.LIGHT_GRAY_COLOR);
-            paintState();
-        }
-
-        @Override
-        protected void paintComponent(Graphics g)
-        {
-            g.setColor(getBackground());
-            g.fillRect(0, 0, getWidth(), getHeight());
-            super.paintComponent(g);
-            if (hasFocus())
+                g.drawLine(x + 1 + i, y - 3, x + 4 + i, y);
+                g.drawLine(x + 4 + i, y, x + 1 + i, y + 3);
+            }
+            else
             {
-                g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
-                g.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
+                g.drawLine(x, y - 2 + i, x + 3, y + 1 + i);
+                g.drawLine(x + 3, y + 1 + i, x + 6, y - 2 + i);
             }
         }
+    }
 
-        private void paintState()
+    private JButton section(String name, String key, JPanel body)
+    {
+        JButton toggle = new JButton(name)
         {
-            setBackground(hasFocus() || getModel().isRollover() ? HOVER
-                : highlighted ? SELECTED : ColorScheme.DARKER_GRAY_COLOR);
-        }
+            @Override
+            protected void paintComponent(Graphics g)
+            {
+                super.paintComponent(g);
+                chevron(g, 2, getHeight() / 2, isSelected());
+            }
+        };
+        style(toggle);
+        toggle.setName(name);
+        toggle.setHorizontalAlignment(SwingConstants.LEFT);
+        toggle.setBorder(BorderFactory.createEmptyBorder(0, 15, 0, 0));
+        toggle.setContentAreaFilled(false);
+        toggle.setForeground(ColorScheme.BRAND_ORANGE);
+        toggle.setFont(FontManager.getRunescapeBoldFont());
+        toggle.setToolTipText("Show or hide " + key);
+        toggle.addActionListener(e -> toggle(key, body, toggle));
+        restoreSection(key, body, toggle);
+        return toggle;
+    }
+
+    private void restoreSection(String key, JPanel body, JButton button)
+    {
+        boolean hidden = Boolean.parseBoolean(config.getConfiguration(GROUP, "hide" + key));
+        body.setVisible(!hidden);
+        button.setSelected(hidden);
+    }
+
+    private void toggle(String key, JPanel body, JButton button)
+    {
+        boolean hide = body.isVisible();
+        body.setVisible(!hide);
+        button.setSelected(hide);
+        config.setConfiguration(GROUP, "hide" + key, hide);
+        refresh();
     }
 }

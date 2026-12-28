@@ -2,16 +2,34 @@
 
 Compare XP gained and XP per hour across ten moving windows, from 5 minutes to 7 days. The plugin runs alongside RuneLite's XP Tracker and keeps its own history.
 
-![Hourly rates with simulated gains](docs/total.png) ![Expanded Strength graph with simulated gains](docs/curve.png)
+![Rolling hourly rates](docs/total.png) ![Expanded Strength graph](docs/curve.png) ![Pinned Slayer skill](docs/skill.png)
+
+The previews show simulated training in RuneLite's native look and feel.
 
 ## Using the sidebar
 
-Open the gold stopwatch in the RuneLite sidebar. The initial view shows **Total** across all periods. Click a period to chart it and see which skills contributed. Pick a skill from the dropdown or click its row below the table to see that skill's history.
+Open the gold stopwatch in the RuneLite sidebar. The initial view shows **Total** across all periods with the last hour charted. Click a period to see which skills contributed. Pick a skill from the dropdown to filter the table or click a skill row to open its details. Pin skills to keep them at the top.
 
 * **XP** shows cumulative gains from the start of the selected period. **XP/h** shows the rate in each interval. The number above the plot covers the entire selected period. Gaps in the bars indicate missing timer data.
 * Click the plot to expand or shrink it. Hover to inspect an interval or focus the chart and use the arrow keys. Escape clears the reading.
-* Each skill shows gains, rate, XP left and estimated training time to the next level. Progress continues through virtual levels after 99, with 200M XP as the final goal. Hover for exact figures. A paused skill keeps its recorded rate.
+* **Split** shows how much each skill contributed. The trend column compares XP/h against the immediately preceding window of the same length. It needs enough history for both periods, at least one minute of counted time in each, and a positive previous rate.
+* Each skill shows gains, rate and estimated training time. Open the row for XP left, active time and the best recorded five-minute gain extrapolated to XP/h. Progress continues through virtual levels after 99, with 200M XP as the final goal. A paused skill keeps its recorded rate while the relevant gains remain in the window.
+* Action estimates appear when at least five XP-bearing ticks vary by at most one XP in the selected window. Multiple gains on one tick count as a single action. Mixed activities can skew the estimate.
+* In **Goals**, choose the next level, 99, a custom level up to 126, 20M, 50M, 100M, 200M or any XP target. For a daily or weekly gain, enter your planned remaining training minutes to calculate the required XP/h. Update that time manually as your plans change. Goals reset at local midnight each day or on Monday for weekly goals. Pins and goals are specific to the character.
+* Collapse sections using their headings. RuneLite's Rolling XP settings let you choose the starting period, remember the last skill, change the layout, toggle trends and progress bars, hide paused skills, change skill colors, enable animations and overlay the previous period.
 * Open **Timers** to change how XP/h is calculated. Hover over a period for the full figures and the time used for XP/h.
+
+## Analysis and personal records
+
+![Strength and Hitpoints compared with the previous hour](docs/analysis.png)
+
+**Analyze** opens a resizable window that can sit on another monitor. Check multiple skills to plot them on the same scale. In XP/h mode, dashed lines show averages and dots mark peaks. **Compare previous** adds dotted curves from the preceding window. Drag to measure a shorter interval, use the zoom buttons to adjust it, then click **Reset** to return to live updates. Switch to cumulative XP or the distribution view to see gains.
+
+**Records** shows your best rolling 5 minutes, 30 minutes, hour, 24 hours and 7 days, plus your longest logged-in session. Choose Total or an individual skill and click a record to see the saved curve. **History** groups gains by local day, week, month, year or all time.
+
+[Weekly goal](docs/goals.png) · [Personal records](docs/records.png) · [All-time history](docs/history.png)
+
+## Timers
 
 The last 5, 15 and 30 minutes, 1, 3, 6, 12 and 24 hours, and 3 and 7 days always follow real time. Gains expire individually as they leave each window. There is no midnight reset.
 
@@ -27,7 +45,9 @@ Auto-pause defaults to 5 minutes. The threshold is shared across skills and can 
 
 Only XP changes observed in this client count. Login, world hops and profile switches set a fresh baseline. XP earned on mobile or while the plugin was disabled cannot be assigned to a precise time and is excluded.
 
-The plugin writes local files per RuneScape profile under `.runelite/rolling-xp/`. A save runs every minute and on logout, shutdown or disable. Each save retains seven days plus an hour so timers crossing the oldest window have the correct starting point. Inactive profiles are pruned on reuse. For a backup, close RuneLite and copy the folder. If a history file cannot be read, the plugin leaves it alone and tracks in memory until restarted. No external service is required.
+The plugin writes local files per RuneScape profile under `.runelite/rolling-xp/`. A save runs every minute and on logout, shutdown or disable. Version 1.2 imports available history from earlier versions automatically. To keep a backup in the old format, close RuneLite and copy the folder before upgrading.
+
+Detailed gains are retained for 14 days plus one hour so the previous week can be compared and timers crossing its start can be calculated. The archive keeps 15-minute XP summaries and personal record curves beyond that period. Inactive profiles are pruned on reuse. If a history file cannot be read, the plugin leaves it alone and tracks in memory until restarted. No external service is required.
 
 ## Running and testing
 

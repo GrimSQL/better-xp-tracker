@@ -49,8 +49,21 @@ public class PanelTest
         return result;
     }
 
+    private static void invalidateTree(Container container)
+    {
+        for (Component child : container.getComponents())
+        {
+            if (child instanceof Container)
+            {
+                invalidateTree((Container) child);
+            }
+        }
+        container.invalidate();
+    }
+
     private static void render(JComponent component, String name, int width, int height)
     {
+        invalidateTree(component);
         component.setSize(width, height);
         layout(component);
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
@@ -131,6 +144,102 @@ public class PanelTest
         assertEquals(0, icon.getRGB(0, 0) >>> 24);
         assertArrayEquals(Files.readAllBytes(file.toPath()),
             RollingXpPlugin.class.getResourceAsStream("icon.png").readAllBytes());
+    }
+
+    @Test public void nativeWindowAndProfileLifetime() throws Exception
+    {
+        org.junit.Assume.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            ConfigManager config = mock(ConfigManager.class);
+            when(config.getRSProfileKey()).thenReturn("profileA");
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
+            JFrame host = new JFrame();
+            try
+            {
+                host.setContentPane(panel.getWrappedPanel());
+                host.setSize(258, 840);
+                host.addNotify();
+                History h = demo();
+                History.Snapshot s = h.snapshot(7200_000, 5, new int[Skill.values().length]);
+                s.profile = "profileA";
+                panel.updateHistory(s, null);
+                host.validate();
+                for (PeriodRow row : find(panel, PeriodRow.class))
+                {
+                    assertTrue("native period width " + row.getWidth(), row.getWidth() >= 195);
+                    assertTrue(row.getHeight() >= 20);
+                }
+                panel.setQuery((start, end, bins, online, idle, done) ->
+                    done.accept(h.query(start, end, bins, online, idle)));
+                JFrame window = panel.prepareAnalysis(false);
+                assertTrue(window.isDisplayable());
+                assertTrue(window.isResizable());
+                assertEquals(900, window.getContentPane().getWidth());
+                assertEquals(600, window.getContentPane().getHeight());
+                assertSame(window, panel.prepareAnalysis(true));
+                assertEquals(1, find(window.getContentPane(), JTabbedPane.class).get(0).getSelectedIndex());
+                when(config.getRSProfileKey()).thenReturn("profileB");
+                History.Snapshot next = h.snapshot(7201_000, 5);
+                next.profile = "profileB";
+                panel.updateHistory(next, null);
+                assertFalse(window.isDisplayable());
+            }
+            finally
+            {
+                panel.closeAnalysis();
+                host.dispose();
+            }
+        });
+    }
+
+    @Test public void skillPinsGoalsAndSectionState() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            ConfigManager config = mock(ConfigManager.class);
+            when(config.getRSProfileKey()).thenReturn("test");
+            when(config.getRSProfileConfiguration("rollingxp", "goalSLAYER")).thenReturn("WEEKLY:500000:360");
+            when(config.getConfig(RollingXpConfig.class)).thenReturn(new RollingXpConfig()
+            {
+                @Override public boolean comparison() { return true; }
+            });
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
+            History h = demo();
+            int[] xp = new int[Skill.values().length];
+            java.util.Arrays.fill(xp, 9_215_233);
+            History.Snapshot s = h.snapshot(7200_000, 5, xp);
+            s.profile = "test";
+            panel.updateHistory(s, null);
+            click(panel, "Pin Slayer");
+            verify(config).setRSProfileConfiguration("rollingxp", "pinned", "SLAYER");
+            click(panel, "Split");
+            render(panel.getWrappedPanel(), "split", 242, 740);
+            click(panel, "XP/h");
+            click(panel, "Periods");
+            verify(config).setConfiguration("rollingxp", "hideperiods", true);
+            click(panel, "Slayer");
+            render(panel.getWrappedPanel(), "skill", 242, 810);
+            click(panel, "Edit Slayer goal");
+            render(panel.getWrappedPanel(), "goals", 242, 790);
+            assertTrue(find(panel, GoalPanel.class).get(0).isVisible());
+            click(panel, "Goals");
+            click(panel, "Unpin Slayer");
+            verify(config).setRSProfileConfiguration("rollingxp", "pinned", "");
+            when(config.getConfiguration("rollingxp", "hideperiods")).thenReturn("true");
+            when(config.getRSProfileConfiguration("rollingxp", "pinned")).thenReturn("SLAYER");
+            RollingXpPanel restored = new RollingXpPanel(new SkillIconManager(), config);
+            restored.updateHistory(s, null);
+            assertTrue(find(restored, JButton.class).stream().anyMatch(b -> "Periods".equals(b.getName()) && b.isSelected()));
+            click(restored, "Unpin Slayer");
+            click(restored, "Periods");
+            click(restored, "Graph");
+            click(restored, "Skills");
+            click(restored, "Rolling XP");
+            render(restored.getWrappedPanel(), "collapsed", 242, 380);
+        });
     }
 
     @Test public void previewAndControls() throws Exception
@@ -214,8 +323,13 @@ public class PanelTest
             panel.updateHistory(h.snapshot(7201_000, 2, large), null);
             render(panel.getWrappedPanel(), "large", 242, 720);
             panel.updateHistory(null, null);
-            assertFalse(skill.getParent().isVisible());
+            assertFalse(SwingUtilities.isDescendingFrom(skill, panel) && allVisible(skill, panel));
         });
+    }
+
+    private static boolean allVisible(Component child, Component root)
+    {
+        return child == root || child.isVisible() && allVisible(child.getParent(), root);
     }
 
     private static void click(RollingXpPanel panel, String name)

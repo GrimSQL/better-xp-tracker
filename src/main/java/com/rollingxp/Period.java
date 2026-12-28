@@ -1,6 +1,6 @@
 package com.rollingxp;
 
-enum Period
+public enum Period
 {
     FIVE_MINUTES("5 min", 5),
     FIFTEEN_MINUTES("15 min", 15),
@@ -17,6 +17,12 @@ enum Period
     final long millis;
     final int intervals;
     final long intervalMillis;
+
+    @Override
+    public String toString()
+    {
+        return label;
+    }
 
     Period(String label, int minutes)
     {

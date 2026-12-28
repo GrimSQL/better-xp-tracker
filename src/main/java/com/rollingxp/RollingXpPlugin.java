@@ -1,5 +1,6 @@
 package com.rollingxp;
 
+import com.google.inject.Provides;
 import java.util.concurrent.ScheduledExecutorService;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
@@ -12,6 +13,7 @@ import net.runelite.client.RuneLite;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ClientShutdown;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.SkillIconManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -21,7 +23,7 @@ import net.runelite.client.util.ImageUtil;
 
 @PluginDescriptor(
     name = "Rolling XP",
-    description = "Compare XP gained and hourly rates over the last five minutes to seven days",
+    description = "Compare XP rates, track goals and review personal records across sessions",
     tags = {"experience", "history", "rates", "skills", "tracker"}
 )
 public class RollingXpPlugin extends Plugin
@@ -37,11 +39,55 @@ public class RollingXpPlugin extends Plugin
     private volatile RollingXpPanel panel;
     private boolean syncing;
 
+    @Provides
+    RollingXpConfig provideConfig(ConfigManager manager)
+    {
+        return manager.getConfig(RollingXpConfig.class);
+    }
+
+    @Subscribe
+    public void onConfigChanged(ConfigChanged event)
+    {
+        if (RollingXpConfig.GROUP.equals(event.getGroup()) && event.getProfile() == null)
+        {
+            SwingUtilities.invokeLater(() ->
+            {
+                if (panel != null)
+                {
+                    panel.reloadPreferences(event.getKey());
+                }
+            });
+        }
+    }
+
     @Override
     protected void startUp()
     {
         syncing = true;
         panel = new RollingXpPanel(icons, config);
+        RollingXpPanel target = panel;
+        target.setQuery((start, end, bins, online, pause, callback) ->
+        {
+            String profile = target.profile();
+            if (profile == null || target != panel)
+            {
+                return;
+            }
+            executor.execute(() ->
+            {
+                AnalysisQuery.Result result = tracker.query(profile, start, end, bins, online, pause);
+                if (result != null)
+                {
+                    SwingUtilities.invokeLater(() ->
+                    {
+                        if (target == panel && profile.equals(target.profile()))
+                        {
+                            callback.accept(result);
+                        }
+                    });
+                }
+            });
+        });
         button = NavigationButton.builder()
             .tooltip("Rolling XP")
             .priority(6)
@@ -54,6 +100,7 @@ public class RollingXpPlugin extends Plugin
     @Override
     protected void shutDown()
     {
+        panel.closeAnalysis();
         panel = null;
         toolbar.removeNavigation(button);
         executor.execute(tracker::disconnect);
@@ -69,7 +116,13 @@ public class RollingXpPlugin extends Plugin
     public void onGameStateChanged(GameStateChanged event)
     {
         GameState state = event.getGameState();
-        if (state != GameState.LOGGED_IN && state != GameState.LOADING)
+        if (state == GameState.HOPPING || state == GameState.LOGGING_IN)
+        {
+            // Stop the timer and rebase XP, but keep the open analysis on a world hop.
+            syncing = true;
+            executor.execute(tracker::disconnect);
+        }
+        else if (state != GameState.LOGGED_IN && state != GameState.LOADING)
         {
             resetSession();
         }
