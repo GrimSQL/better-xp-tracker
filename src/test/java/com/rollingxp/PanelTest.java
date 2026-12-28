@@ -166,20 +166,36 @@ public class PanelTest
                 s.profile = "profileA";
                 panel.updateHistory(s, null);
                 host.validate();
+                assertTrue(named(panel, "Total chart").getWidth() >= 195);
+                assertTrue(allVisible(named(panel, "Details"), panel));
+                click(panel, "Details");
+                host.validate();
                 for (PeriodRow row : find(panel, PeriodRow.class))
                 {
+                    if (!allVisible(row, panel)) { continue; }
                     assertTrue("native period width " + row.getWidth(), row.getWidth() >= 195);
                     assertTrue(row.getHeight() >= 20);
                 }
                 panel.setQuery((start, end, bins, online, idle, done) ->
                     done.accept(h.query(start, end, bins, online, idle)));
-                JFrame window = panel.prepareAnalysis(false);
+                JFrame window = panel.prepareAnalysis(false, null);
                 assertTrue(window.isDisplayable());
                 assertTrue(window.isResizable());
                 assertEquals(900, window.getContentPane().getWidth());
                 assertEquals(600, window.getContentPane().getHeight());
-                assertSame(window, panel.prepareAnalysis(true));
+                assertSame(window, panel.prepareAnalysis(true, null));
                 assertEquals(1, find(window.getContentPane(), JTabbedPane.class).get(0).getSelectedIndex());
+                click(panel, "Simple");
+                JComboBox<?> metric = find(window.getContentPane(), JComboBox.class).stream()
+                    .filter(box -> "XP/h".equals(box.getSelectedItem())).findFirst().orElseThrow();
+                metric.setSelectedIndex(2);
+                assertSame(window, panel.prepareAnalysis(false, Skill.STRENGTH));
+                assertEquals("XP/h", metric.getSelectedItem());
+                assertTrue(find(window.getContentPane(), JCheckBox.class).stream().anyMatch(box ->
+                    "Strength".equals(box.getAccessibleContext().getAccessibleName()) && box.isSelected()));
+                assertSame(window, panel.prepareAnalysis(false, null));
+                assertTrue(find(window.getContentPane(), JCheckBox.class).stream().anyMatch(box ->
+                    "Total".equals(box.getAccessibleContext().getAccessibleName()) && box.isSelected()));
                 when(config.getRSProfileKey()).thenReturn("profileB");
                 History.Snapshot next = h.snapshot(7201_000, 5);
                 next.profile = "profileB";
@@ -205,6 +221,7 @@ public class PanelTest
             when(config.getConfig(RollingXpConfig.class)).thenReturn(new RollingXpConfig()
             {
                 @Override public boolean comparison() { return true; }
+                @Override public boolean detailed() { return true; }
             });
             RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
             History h = demo();
@@ -221,9 +238,9 @@ public class PanelTest
             click(panel, "Periods");
             verify(config).setConfiguration("rollingxp", "hideperiods", true);
             click(panel, "Slayer");
-            render(panel.getWrappedPanel(), "skill", 242, 810);
+            render(panel.getWrappedPanel(), "skill", 242, 864);
             click(panel, "Edit Slayer goal");
-            render(panel.getWrappedPanel(), "goals", 242, 790);
+            render(panel.getWrappedPanel(), "goals", 242, 875);
             assertTrue(find(panel, GoalPanel.class).get(0).isVisible());
             click(panel, "Goals");
             click(panel, "Unpin Slayer");
@@ -237,8 +254,86 @@ public class PanelTest
             click(restored, "Periods");
             click(restored, "Graph");
             click(restored, "Skills");
-            click(restored, "Rolling XP");
+            click(restored, "Tools");
             render(restored.getWrappedPanel(), "collapsed", 242, 380);
+        });
+    }
+
+    @Test public void simpleOverviewKeepsTotalsAndOpensAllPeriods() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            ConfigManager config = mock(ConfigManager.class);
+            when(config.getRSProfileKey()).thenReturn("test");
+            when(config.getRSProfileConfiguration("rollingxp", "pinned")).thenReturn("MAGIC");
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
+            History h = demo();
+            History.Snapshot s = h.snapshot(7200_000, 5, new int[Skill.values().length]);
+            s.profile = "test";
+            panel.updateHistory(s, null);
+            render(panel.getWrappedPanel(), "simple", 242, 310);
+            SimpleOverview overview = find(panel, SimpleOverview.class).get(0);
+            assertTrue(overview.isVisible());
+            assertEquals(0, find(panel, PeriodRow.class).stream().filter(r -> allVisible(r, panel)).count());
+            assertEquals(3, find(overview, JButton.class).stream()
+                .filter(b -> b.getName() != null && b.getName().startsWith("Top skill") && allVisible(b, panel)).count());
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Strength"));
+            assertTrue(named(panel, "Top skill 2").getToolTipText().contains("Hitpoints"));
+            assertTrue(named(panel, "Top skill 3").getToolTipText().contains("Slayer"));
+            assertTrue(named(panel, "Total chart").getToolTipText().contains("97,413 XP"));
+            JButton chart = named(panel, "Total chart");
+            java.awt.event.MouseEvent hover = new java.awt.event.MouseEvent(chart,
+                java.awt.event.MouseEvent.MOUSE_MOVED, 0, 0, 115, 64, 0, false);
+            chart.dispatchEvent(hover);
+            assertTrue(chart.getToolTipText(hover).contains("XP/h"));
+            render(panel.getWrappedPanel(), "simple-hover", 242, 310);
+            chart.dispatchEvent(new java.awt.event.MouseEvent(chart,
+                java.awt.event.MouseEvent.MOUSE_EXITED, 0, 0, 0, 0, 0, false));
+            click(panel, "All periods");
+            panel.updateHistory(s, null);
+            render(panel.getWrappedPanel(), "simple-periods", 242, 610);
+            assertEquals(11, find(panel, PeriodRow.class).stream().filter(r -> allVisible(r, panel)).count());
+            render(panel.getWrappedPanel(), "simple-scroll", 242, 365);
+            assertTrue(panel.getWidth() < 242);
+            click(panel, "Select 7 days");
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Fishing"));
+            assertEquals("Last 7 days", named(panel, "All periods").getText());
+            render(panel.getWrappedPanel(), "simple-week", 242, 310);
+            click(panel, "Details");
+            assertFalse(overview.isVisible());
+            assertEquals("Last 7 days", named(panel, "Graph").getText());
+            assertTrue(allVisible(named(panel, "Unpin Magic"), panel));
+            verify(config).setConfiguration("rollingxp", "detailed", true);
+            click(panel, "5 min");
+            click(panel, "Slayer");
+            click(panel, "Simple");
+            assertTrue(overview.isVisible());
+            assertEquals("Last 5 min", named(panel, "All periods").getText());
+            assertTrue(named(panel, "Total chart").getToolTipText().contains("9,204 XP"));
+            verify(config).setConfiguration("rollingxp", "detailed", false);
+            History.Snapshot paused = h.snapshot(7560_000, 5);
+            paused.profile = "test";
+            panel.updateHistory(paused, null);
+            assertFalse(named(panel, "Top skill 1").isVisible());
+            click(panel, "All periods");
+            click(panel, "Select 1 hour");
+            render(panel.getWrappedPanel(), "simple-paused", 242, 310);
+            assertTrue(named(panel, "Total chart").getAccessibleContext().getAccessibleName().contains("paused"));
+            int[] single = new int[Skill.values().length];
+            single[Skill.WOODCUTTING.ordinal()] = 12345678;
+            h.sample(8000_000, single);
+            h.sample(8001_000, new int[Skill.values().length]);
+            History.Snapshot fresh = h.snapshot(8001_000, 5);
+            fresh.profile = "test";
+            panel.updateHistory(fresh, null);
+            click(panel, "All periods");
+            click(panel, "Select 5 min");
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Woodcutting"));
+            assertFalse(named(panel, "Top skill 2").isVisible());
+            render(panel.getWrappedPanel(), "simple-single", 225, 238);
+            panel.updateHistory(null, null);
+            assertFalse(overview.isVisible());
         });
     }
 
@@ -254,7 +349,8 @@ public class PanelTest
             History h = new History();
             h.sample(0, new int[Skill.values().length]);
             panel.updateHistory(h.snapshot(0, 5), null);
-            render(panel.getWrappedPanel(), "empty", 242, 540);
+            render(panel.getWrappedPanel(), "empty", 242, 200);
+            click(panel, "Details");
             h = demo();
             int[] current = new int[Skill.values().length];
             java.util.Arrays.fill(current, 7_000_000);
@@ -267,7 +363,7 @@ public class PanelTest
             click(panel, "Strength");
             click(panel, "XP gained");
             click(panel, "Chart");
-            render(panel.getWrappedPanel(), "curve", 242, 820);
+            render(panel.getWrappedPanel(), "curve", 242, 900);
             XpChart chart = find(panel, XpChart.class).get(0);
             assertEquals(196, chart.getHeight());
             chart.dispatchEvent(new java.awt.event.MouseEvent(chart, java.awt.event.MouseEvent.MOUSE_MOVED,
@@ -334,6 +430,11 @@ public class PanelTest
 
     private static void click(RollingXpPanel panel, String name)
     {
-        find(panel, JButton.class).stream().filter(b -> name.equals(b.getName())).findFirst().orElseThrow().doClick();
+        named(panel, name).doClick(0);
+    }
+
+    private static JButton named(RollingXpPanel panel, String name)
+    {
+        return find(panel, JButton.class).stream().filter(b -> name.equals(b.getName())).findFirst().orElseThrow();
     }
 }

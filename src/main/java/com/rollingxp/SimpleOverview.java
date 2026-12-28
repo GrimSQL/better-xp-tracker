@@ -1,0 +1,395 @@
+package com.rollingxp;
+
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Path2D;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.function.Consumer;
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.Icon;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.SwingConstants;
+import net.runelite.api.Skill;
+import net.runelite.client.ui.ColorScheme;
+import net.runelite.client.ui.FontManager;
+import static com.rollingxp.RollingXpPanel.button;
+import static com.rollingxp.RollingXpPanel.line;
+import static com.rollingxp.RollingXpPanel.stack;
+
+/** Only Total and the largest contributors. The detailed panel owns pins, goals and filters. */
+final class SimpleOverview extends JPanel
+{
+    private final JPanel periods = stack();
+    private final Map<Period, PeriodRow> rows = new EnumMap<>(Period.class);
+    private final JButton period = new JButton()
+    {
+        @Override protected void paintComponent(Graphics g)
+        {
+            super.paintComponent(g);
+            RollingXpPanel.chevron(g, getWidth() - 15, getHeight() / 2, !periods.isVisible());
+        }
+    };
+    private final Graph graph = new Graph();
+    private final Contributor[] top = new Contributor[3];
+
+    SimpleOverview(Icon icon, Map<Skill, Icon> icons, Consumer<Period> select, Consumer<Skill> analyze,
+        Runnable details, Runnable refresh)
+    {
+        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+        setAlignmentX(LEFT_ALIGNMENT);
+        setOpaque(false);
+        JPanel header = new JPanel(new BorderLayout());
+        header.setOpaque(false);
+        JLabel title = new JLabel("Total XP", icon, SwingConstants.LEFT);
+        title.setIconTextGap(6);
+        title.setFont(FontManager.getRunescapeBoldFont());
+        title.setForeground(Color.WHITE);
+        header.add(title);
+        period.setName("All periods");
+        period.setFont(FontManager.getRunescapeFont());
+        period.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        period.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 22));
+        period.setToolTipText("Show all ten rolling periods");
+        period.addActionListener(e ->
+        {
+            periods.setVisible(!periods.isVisible());
+            refresh.run();
+        });
+        header.add(period, BorderLayout.EAST);
+        line(this, header, 26);
+
+        periods.setVisible(false);
+        PeriodRow columns = new PeriodRow(null);
+        columns.sizeFor(false, false);
+        columns.setToolTipText("Close periods");
+        columns.getAccessibleContext().setAccessibleName("Close periods");
+        columns.addActionListener(e -> period.doClick(0));
+        periods.add(columns);
+        for (Period p : Period.values())
+        {
+            PeriodRow row = new PeriodRow(p);
+            row.setName("Select " + p.label);
+            row.sizeFor(false, false);
+            row.addActionListener(e ->
+            {
+                closePeriods();
+                select.accept(p);
+                period.requestFocusInWindow();
+            });
+            rows.put(p, row);
+            periods.add(row);
+        }
+        add(periods);
+        graph.addActionListener(e -> analyze.accept(null));
+        line(this, graph, 116);
+        for (int i = 0; i < top.length; i++)
+        {
+            Contributor row = new Contributor(icons);
+            row.setName("Top skill " + (i + 1));
+            row.addActionListener(e -> analyze.accept(row.skill));
+            top[i] = row;
+            line(this, row, 36);
+        }
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setOpaque(false);
+        footer.setBorder(BorderFactory.createEmptyBorder(9, 0, 0, 0));
+        JButton more = button("Details", "Show all skills, periods, goals, timers and records");
+        more.addActionListener(e -> details.run());
+        footer.add(more);
+        line(this, footer, 36);
+    }
+
+    void closePeriods()
+    {
+        periods.setVisible(false);
+    }
+
+    void update(History.Snapshot data, Period selected, boolean online, boolean idle, boolean colors)
+    {
+        period.setText(selected == Period.HOUR ? "Last hour" : "Last " + selected.label);
+        if (periods.isVisible())
+        {
+            rows.values().forEach(row -> row.update(data, selected, null, online, idle));
+        }
+        graph.update(data, selected, online, idle, colors);
+        Skill[] sorted = Skill.values();
+        Arrays.sort(sorted, Comparator.comparingLong((Skill s) -> data.gained(selected, s)).reversed());
+        for (int i = 0; i < top.length; i++)
+        {
+            top[i].update(data, selected, sorted[i], online, idle, colors);
+        }
+        revalidate();
+        repaint();
+    }
+
+    private abstract static class Control extends JButton
+    {
+        Control()
+        {
+            setBorderPainted(false);
+            setContentAreaFilled(false);
+            setRolloverEnabled(true);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+
+        void surface(Graphics g, int y, int height)
+        {
+            g.setColor(getModel().isRollover() ? new Color(0x323232) : ColorScheme.DARKER_GRAY_COLOR);
+            g.fillRect(0, y, getWidth(), height);
+            if (hasFocus())
+            {
+                g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
+                g.drawRect(0, y, getWidth() - 1, height - 1);
+            }
+        }
+
+        void right(Graphics g, String text, int y)
+        {
+            g.drawString(text, getWidth() - 10 - g.getFontMetrics().stringWidth(text), y);
+        }
+    }
+
+    private static final class Contributor extends Control
+    {
+        private final Map<Skill, Icon> icons;
+        private Skill skill;
+        private long xp;
+        private double share;
+        private Color accent;
+
+        Contributor(Map<Skill, Icon> icons)
+        {
+            this.icons = icons;
+        }
+
+        void update(History.Snapshot data, Period period, Skill skill, boolean online, boolean idle, boolean colors)
+        {
+            this.skill = skill;
+            xp = data.gained(period, skill);
+            setVisible(xp > 0);
+            if (xp == 0)
+            {
+                return;
+            }
+            share = (double) xp / data.gained(period, null);
+            accent = SkillPalette.color(skill, !colors);
+            String summary = skill.getName() + "   " + AnalysisChart.number(xp) + " XP   " + SkillRow.percent(share);
+            String rate = data.duration(period, skill, online, idle) == 0 ? "Waiting for timer"
+                : AnalysisChart.number(data.rate(period, skill, online, idle)) + " XP/h";
+            setToolTipText("<html>" + summary + "<br>" + rate + "<br>Open skill chart</html>");
+            getAccessibleContext().setAccessibleName(summary + ", " + rate + ", open chart");
+        }
+
+        @Override protected void paintComponent(Graphics g)
+        {
+            if (xp <= 0) { return; }
+            surface(g, 0, getHeight() - 1);
+            Icon icon = icons.get(skill);
+            icon.paintIcon(this, g, 17 - icon.getIconWidth() / 2, 17 - icon.getIconHeight() / 2);
+            g.setFont(FontManager.getRunescapeFont());
+            g.setColor(Color.WHITE);
+            g.drawString(skill.getName(), 34, 19);
+            right(g, "+" + SkillRow.compact(xp) + " XP", 19);
+            int length = getWidth() - 44;
+            g.setColor(new Color(0x3c3c3c));
+            g.fillRect(34, 26, length, 2);
+            g.setColor(accent);
+            g.fillRect(34, 26, Math.max(1, (int) Math.round(length * share)), 2);
+        }
+    }
+
+    private static final class Graph extends Control
+    {
+        private long[] values = new long[0];
+        private long peak;
+        private long xp;
+        private String rate;
+        private Color accent;
+        private boolean paused;
+        private History.Timeline timeline;
+        private int cursor = -1;
+
+        Graph()
+        {
+            setName("Total chart");
+            MouseAdapter inspect = new MouseAdapter()
+            {
+                @Override public void mouseMoved(MouseEvent event)
+                {
+                    cursor = intervalAt(event);
+                    repaint();
+                }
+
+                @Override public void mouseExited(MouseEvent event)
+                {
+                    cursor = -1;
+                    repaint();
+                }
+            };
+            addMouseListener(inspect);
+            addMouseMotionListener(inspect);
+        }
+
+        void update(History.Snapshot data, Period period, boolean online, boolean idle, boolean colors)
+        {
+            timeline = data.timeline(period);
+            xp = data.gained(period, null);
+            accent = SkillPalette.color(null, !colors);
+            paused = idle && !data.running(null) && xp > 0;
+            long time = data.duration(period, null, online, idle);
+            long hourly = data.rate(period, null, online, idle);
+            rate = time > 0 ? SkillRow.compact(hourly) + " XP/h" : "";
+            String stats = AnalysisChart.number(xp) + " XP" + (time > 0
+                ? "   " + AnalysisChart.number(hourly) + " XP/h over " + RollingXpPanel.duration(time) : "");
+            setToolTipText("<html>" + stats + "<br>Open analysis</html>");
+            getAccessibleContext().setAccessibleName(stats + (paused ? ", paused" : "") + ", open analysis");
+            if (values.length != period.intervals)
+            {
+                values = new long[period.intervals];
+                cursor = -1;
+            }
+            peak = 0;
+            for (int i = 0; i < values.length; i++)
+            {
+                long end = timeline.start + (i + 1) * period.intervalMillis;
+                values[i] = end < data.since ? -1 : timeline.rate(null, i, online, idle);
+                peak = Math.max(peak, values[i]);
+            }
+        }
+
+        private int intervalAt(MouseEvent event)
+        {
+            if (event.getY() < 45 || values.length == 0 || peak == 0)
+            {
+                return -1;
+            }
+            return Math.max(0, Math.min(values.length - 1, Math.round((event.getX() - 10f)
+                * (values.length - 1) / Math.max(1, getWidth() - 20))));
+        }
+
+        @Override public String getToolTipText(MouseEvent event)
+        {
+            int i = intervalAt(event);
+            if (i < 0) { return getToolTipText(); }
+            long step = timeline.period.intervalMillis;
+            long start = timeline.start + i * step;
+            String fmt = step < 60000 ? "HH:mm:ss" : step >= Period.HOUR.millis ? "d MMM HH:mm" : "HH:mm";
+            return "<html>" + AnalysisChart.time(start, fmt) + " - " + AnalysisChart.time(start + step, fmt)
+                + "<br>" + (values[i] < 0 ? "No timing data" : AnalysisChart.number(values[i]) + " XP/h")
+                + "<br>Open analysis</html>";
+        }
+
+        @Override protected void paintComponent(Graphics graphics)
+        {
+            if (timeline == null) { return; }
+            Graphics2D g = (Graphics2D) graphics.create();
+            try
+            {
+                surface(g, 7, getHeight() - 14);
+                g.setFont(FontManager.getRunescapeBoldFont());
+                g.setColor(Color.WHITE);
+                g.drawString("+" + SkillRow.compact(xp) + " XP", 10, 30);
+                g.setColor(accent);
+                right(g, rate, 30);
+                g.setFont(FontManager.getRunescapeFont());
+                if (peak == 0)
+                {
+                    String text = xp == 0 ? "No XP in this period" : "Waiting for timer";
+                    g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
+                    g.drawString(text, (getWidth() - g.getFontMetrics().stringWidth(text)) / 2, 73);
+                    return;
+                }
+                drawRate(g);
+                if (paused)
+                {
+                    g.setColor(XpChart.GOLD);
+                    right(g, "Paused", 51);
+                }
+            }
+            finally
+            {
+                g.dispose();
+            }
+        }
+
+        private void drawRate(Graphics2D g)
+        {
+            int bottom = getHeight() - 18;
+            int top = paused ? 60 : 46;
+            g.setColor(new Color(0x383838));
+            g.drawLine(10, bottom, getWidth() - 10, bottom);
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            // Each run ends at the next missing interval. Never interpolate across a logout.
+            for (int i = 0; i < values.length; i++)
+            {
+                if (values[i] < 0) { continue; }
+                int first = i;
+                int left = x(i);
+                Path2D line = new Path2D.Double();
+                line.moveTo(left, y(i, top, bottom));
+                while (i + 1 < values.length && values[i + 1] >= 0)
+                {
+                    i++;
+                    line.lineTo(x(i), y(i, top, bottom));
+                }
+                int right = x(i);
+                int y = y(i, top, bottom);
+                if (i == first)
+                {
+                    // Give an isolated sample a visible height without joining it to other sessions.
+                    g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 90));
+                    g.drawLine(right, bottom, right, y);
+                }
+                g.setColor(accent);
+                g.draw(line);
+                if (i == first || i == values.length - 1)
+                {
+                    g.fillOval(right - 3, y - 3, 6, 6);
+                }
+                line.lineTo(right, bottom);
+                line.lineTo(left, bottom);
+                line.closePath();
+                g.setPaint(new GradientPaint(0, top, new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 80),
+                    0, bottom, new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 0)));
+                g.fill(line);
+            }
+            if (cursor >= 0)
+            {
+                int x = x(cursor);
+                g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
+                g.setStroke(new BasicStroke(1f));
+                g.drawLine(x, top - 4, x, bottom);
+                if (values[cursor] >= 0)
+                {
+                    g.setColor(Color.WHITE);
+                    g.fillOval(x - 3, y(cursor, top, bottom) - 3, 6, 6);
+                }
+            }
+        }
+
+        private int y(int i, int top, int bottom)
+        {
+            return (int) Math.round(bottom - (bottom - top) * (double) values[i] / peak);
+        }
+
+        private int x(int i)
+        {
+            return 10 + (getWidth() - 20) * i / (values.length - 1);
+        }
+    }
+}

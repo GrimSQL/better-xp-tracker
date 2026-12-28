@@ -10,6 +10,10 @@ public interface RollingXpConfig extends Config
 {
     String GROUP = "rollingxp";
 
+    @ConfigItem(position = -1, keyName = "detailed", name = "Detailed view",
+        description = "Show the full dashboard instead of Total XP and the top three skills")
+    default boolean detailed() { return false; }
+
     @ConfigItem(position = 0, keyName = "period", name = "Starting period",
         description = "Period shown when opening the plugin for a character")
     default Period period() { return Period.HOUR; }

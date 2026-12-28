@@ -53,9 +53,11 @@ final class RollingXpPanel extends PluginPanel
     private final JSpinner minutes = new JSpinner(new SpinnerNumberModel(5, 1, 60, 1));
     private final JLabel timer = label("", ColorScheme.LIGHT_GRAY_COLOR);
     private volatile int pauseMinutes;
-    private static final String GROUP = "rollingxp";
+    private static final String GROUP = RollingXpConfig.GROUP;
     private final JLabel status = label("", ColorScheme.LIGHT_GRAY_COLOR);
     private final JPanel content = new JPanel();
+    private final SimpleOverview simple;
+    private boolean detailed;
     private final JButton detail;
     private final JLabel empty = label("No XP in this period.", ColorScheme.LIGHT_GRAY_COLOR);
     private final Map<Period, PeriodRow> rows = new EnumMap<>(Period.class);
@@ -102,23 +104,28 @@ final class RollingXpPanel extends PluginPanel
         this.config = config;
         RollingXpConfig registered = config.getConfig(RollingXpConfig.class);
         prefs = registered == null ? new RollingXpConfig() {} : registered;
+        detailed = prefs.detailed();
         selected = prefs.period();
         JPanel top = new JPanel(new BorderLayout(3, 0));
         top.setOpaque(false);
-        JButton title = overviewToggle = section("Rolling XP", "overview", overview);
+        JButton title = overviewToggle = section("Tools", "overview", overview);
         title.setForeground(Color.WHITE);
         top.add(title);
-        JPanel tools = new JPanel(new GridLayout(1, 2, 2, 0));
+        JPanel tools = new JPanel(new GridLayout(1, 3, 3, 0));
         tools.setOpaque(false);
         JButton analyze = button("Analyze", "Open a resizable chart and compare skills");
         JButton records = button("Records", "Open personal records and long-term history");
-        analyze.addActionListener(e -> openAnalysis(false));
-        records.addActionListener(e -> openAnalysis(true));
+        analyze.addActionListener(e -> openAnalysis(false, focus()));
+        records.addActionListener(e -> openAnalysis(true, focus()));
+        JButton back = button("Simple", "Return to Total XP and the three largest gains");
+        back.addActionListener(e -> changeView(false));
+        tools.add(back);
         tools.add(analyze);
         tools.add(records);
-        tools.setPreferredSize(new Dimension(115, 23));
+        tools.setPreferredSize(new Dimension(157, 25));
         top.add(tools, BorderLayout.EAST);
-        line(content, top, 24);
+        top.setBorder(BorderFactory.createEmptyBorder(0, 0, 5, 0));
+        line(content, top, 30);
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
         content.setOpaque(false);
         content.setAlignmentX(LEFT_ALIGNMENT);
@@ -134,6 +141,12 @@ final class RollingXpPanel extends PluginPanel
         }
         chart.setIcons(images);
         Icon totalIcon = new ImageIcon(ImageUtil.resizeImage(ImageUtil.loadImageResource(getClass(), "icon.png"), 16, 16));
+        simple = new SimpleOverview(totalIcon, images, p ->
+        {
+            selected = p;
+            showChart();
+        }, s -> openAnalysis(false, s), () -> changeView(true), this::refresh);
+        add(simple);
         skill.addItem("Total");
         Arrays.stream(Skill.values())
             .sorted(Comparator.comparing(Skill::getName)).forEach(s ->
@@ -260,7 +273,7 @@ final class RollingXpPanel extends PluginPanel
         range = section("Graph", "graph", live);
         chartTitle.add(range);
         chartTitle.add(timer, BorderLayout.EAST);
-        line(content, chartTitle, 22);
+        line(content, chartTitle, 30);
         JPanel metrics = new JPanel(new GridLayout(1, 2, 1, 0));
         metrics.setOpaque(false);
         for (JButton metric : new JButton[]{gains, rates})
@@ -314,7 +327,7 @@ final class RollingXpPanel extends PluginPanel
         }
         content.add(periods);
         detail = section("Skills", "skills", skillsBody);
-        line(content, detail, 23);
+        line(content, detail, 31);
         line(skillsBody, empty, 24);
         breakdown.setLayout(new BoxLayout(breakdown, BoxLayout.Y_AXIS));
         breakdown.setOpaque(false);
@@ -347,6 +360,14 @@ final class RollingXpPanel extends PluginPanel
             breakdown.add(group);
         }
         updateHistory(null, null);
+    }
+
+    private void changeView(boolean full)
+    {
+        detailed = full;
+        config.setConfiguration(GROUP, "detailed", full);
+        simple.closePeriods();
+        showChart();
     }
 
     private Skill focus()
@@ -409,6 +430,7 @@ final class RollingXpPanel extends PluginPanel
         if (data == null || snapshot == null || !Objects.equals(profile(), data.profile()))
         {
             closeAnalysis();
+            simple.closePeriods();
             pinned.clear();
             expanded.clear();
             goals.setVisible(false);
@@ -438,7 +460,6 @@ final class RollingXpPanel extends PluginPanel
         snapshot = data;
         warning = message;
         settings.setVisible(data != null);
-        content.setVisible(data != null);
         status.setVisible(data == null || message != null);
         if (data == null)
         {
@@ -449,6 +470,8 @@ final class RollingXpPanel extends PluginPanel
 
     private void refresh()
     {
+        content.setVisible(snapshot != null && detailed);
+        simple.setVisible(snapshot != null && !detailed);
         if (snapshot == null)
         {
             status.setText("Log in to track XP.");
@@ -456,11 +479,29 @@ final class RollingXpPanel extends PluginPanel
             status.setToolTipText(null);
             return;
         }
-        Skill focus = choices.get(skill.getSelectedItem());
         boolean playing = online.isSelected();
         boolean idle = playing && pause.isSelected();
         pause.setEnabled(playing);
         minutes.setEnabled(idle);
+        if (analysis != null)
+        {
+            analysis.setSkillColors(prefs.colors());
+            analysis.updateHistory(snapshot, playing, idle);
+        }
+        long age = snapshot.now - snapshot.since;
+        status.setText(warning != null ? warning : age < Period.WEEK.millis
+            ? "Tracking for " + duration(age) : "7 days of history");
+        status.setForeground(warning != null ? Color.YELLOW : ColorScheme.LIGHT_GRAY_COLOR);
+        status.setToolTipText(warning == null
+            ? "Only XP observed on this device counts. Periods roll forward in real time."
+            : "<html>Check the RuneLite client log and access to .runelite/rolling-xp.<br>"
+                + "Back up the affected file before restoring it, then restart the plugin.</html>");
+        if (!detailed)
+        {
+            simple.update(snapshot, selected, playing, idle, prefs.colors());
+            return;
+        }
+        Skill focus = focus();
         boolean paused = idle && !snapshot.running(focus);
         range.setText("Last " + selected.label);
         double change = snapshot.trend(selected, focus, playing, idle);
@@ -471,21 +512,8 @@ final class RollingXpPanel extends PluginPanel
         timer.setToolTipText(paused ? "Timer resumes on the next XP gain." : "XP/h change vs previous period and time counted. Change the basis under Timers.");
         timer.setForeground(paused ? XpChart.GOLD : ColorScheme.LIGHT_GRAY_COLOR);
         goals.updateHistory(snapshot, selected, playing, idle);
-        if (analysis != null)
-        {
-            analysis.setSkillColors(prefs.colors());
-            analysis.updateHistory(snapshot, playing, idle);
-        }
         chart.setOptions(distribution, prefs.comparison(), prefs.colors(), prefs.animations());
         chart.showData(snapshot, selected, focus, playing, idle, showRates);
-        long age = snapshot.now - snapshot.since;
-        status.setText(warning != null ? warning : age < Period.WEEK.millis
-            ? "Tracking for " + duration(age) : "7 days of history");
-        status.setForeground(warning != null ? Color.YELLOW : ColorScheme.LIGHT_GRAY_COLOR);
-        status.setToolTipText(warning == null
-            ? "Only XP observed on this device counts. Periods roll forward in real time."
-            : "<html>Check the RuneLite client log and access to .runelite/rolling-xp.<br>"
-                + "Back up the affected file before restoring it, then restart the plugin.</html>");
         boolean compact = prefs.compact();
         boolean trends = prefs.trends();
         columns.sizeFor(compact, trends);
@@ -562,6 +590,11 @@ final class RollingXpPanel extends PluginPanel
         pause.setSelected(prefs.pause());
         pauseMinutes = Math.max(1, Math.min(60, prefs.minutes()));
         minutes.setValue(pauseMinutes);
+        if ("detailed".equals(key))
+        {
+            detailed = prefs.detailed();
+            simple.closePeriods();
+        }
         if ("period".equals(key))
         {
             selected = prefs.period();
@@ -580,13 +613,13 @@ final class RollingXpPanel extends PluginPanel
         this.query = query;
     }
 
-    private void openAnalysis(boolean records)
+    private void openAnalysis(boolean records, Skill target)
     {
         if (snapshot == null || query == null)
         {
             return;
         }
-        JFrame window = prepareAnalysis(records);
+        JFrame window = prepareAnalysis(records, target);
         window.setVisible(true);
         if ((window.getExtendedState() & JFrame.ICONIFIED) != 0)
         {
@@ -595,7 +628,7 @@ final class RollingXpPanel extends PluginPanel
         window.toFront();
     }
 
-    JFrame prepareAnalysis(boolean records)
+    JFrame prepareAnalysis(boolean records, Skill target)
     {
         if (frame == null)
         {
@@ -620,7 +653,11 @@ final class RollingXpPanel extends PluginPanel
             });
         }
         analysis.setSkillColors(prefs.colors());
-        analysis.select(selected, focus());
+        if (!detailed && !records)
+        {
+            analysis.showRate();
+        }
+        analysis.select(selected, target);
         analysis.updateHistory(snapshot, online.isSelected(), online.isSelected() && pause.isSelected());
         if (records)
         {
@@ -683,7 +720,7 @@ final class RollingXpPanel extends PluginPanel
         return minutes / 60 + "h " + minutes % 60 + "m";
     }
 
-    private static void line(JPanel parent, JComponent child, int height)
+    static void line(JPanel parent, JComponent child, int height)
     {
         child.setAlignmentX(LEFT_ALIGNMENT);
         child.setPreferredSize(new Dimension(200, height));
@@ -700,7 +737,7 @@ final class RollingXpPanel extends PluginPanel
         return label;
     }
 
-    private static JPanel stack()
+    static JPanel stack()
     {
         JPanel panel = new JPanel();
         panel.setOpaque(false);
@@ -716,7 +753,7 @@ final class RollingXpPanel extends PluginPanel
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 
-    private static JButton button(String name, String tip)
+    static JButton button(String name, String tip)
     {
         JButton button = new JButton(name);
         style(button);

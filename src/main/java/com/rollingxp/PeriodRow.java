@@ -38,7 +38,7 @@ final class PeriodRow extends JButton
     void sizeFor(boolean compact, boolean showTrends)
     {
         trends = showTrends;
-        int height = period == null ? 23 : compact ? 20 : 25;
+        int height = period == null ? 29 : compact ? 23 : 27;
         if (getPreferredSize().height != height || !isPreferredSizeSet())
         {
             setMinimumSize(new Dimension(0, height));

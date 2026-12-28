@@ -2,13 +2,21 @@
 
 Compare XP gained and XP per hour across ten moving windows, from 5 minutes to 7 days. The plugin runs alongside RuneLite's XP Tracker and keeps its own history.
 
-![Rolling hourly rates](docs/total.png) ![Expanded Strength graph](docs/curve.png) ![Pinned Slayer skill](docs/skill.png)
+![Default overview](docs/simple.png) ![All rolling periods](docs/simple-periods.png)
 
 The previews show simulated training in RuneLite's native look and feel.
 
 ## Using the sidebar
 
-Open the gold stopwatch in the RuneLite sidebar. The initial view shows **Total** across all periods with the last hour charted. Click a period to see which skills contributed. Pick a skill from the dropdown to filter the table or click a skill row to open its details. Pin skills to keep them at the top.
+Open the gold stopwatch in the RuneLite sidebar. **Simple** shows Total XP, XP/h and the three largest contributors for the last hour. The thin line beneath a skill shows its share of total XP. Hover for exact values. Click the graph or a skill to open its analysis window.
+
+Click **Last hour** to compare all ten periods. Choose a row to update the graph and ranking. Click **Details** for the full tracker and **Simple** to return. Switching views keeps the selected period. RuneLite remembers the view you last chose.
+
+## Detailed view
+
+![Rolling hourly rates](docs/total.png) ![Expanded Strength graph](docs/curve.png) ![Pinned Slayer skill](docs/skill.png)
+
+Pick a skill from the dropdown to filter the table or click a skill row to open its details. Pin skills to keep them at the top of this view. The progress bars here show progress toward a level or goal.
 
 * **XP** shows cumulative gains from the start of the selected period. **XP/h** shows the rate in each interval. The number above the plot covers the entire selected period. Gaps in the bars indicate missing timer data.
 * Click the plot to expand or shrink it. Hover to inspect an interval or focus the chart and use the arrow keys. Escape clears the reading.

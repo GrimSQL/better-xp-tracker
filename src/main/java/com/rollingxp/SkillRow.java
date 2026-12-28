@@ -114,7 +114,7 @@ final class SkillRow extends JButton
             + (left > 0 && rate > 0 ? "<br>" + estimate(left, rate) + " at this rate" : "")
             + "<br>" + hint + "</html>");
         getAccessibleContext().setAccessibleName(description + ", " + target + ", " + eta + ", " + trend + ", " + hint);
-        int height = 43 + (compact ? 0 : 17) + (progress ? 19 : 0) + (expanded ? 0 : 4);
+        int height = 43 + (compact ? 0 : 17) + (progress ? 23 : 0) + (expanded ? 0 : 4);
         if (getPreferredSize().height != height)
         {
             setPreferredSize(new Dimension(200, height));
@@ -227,14 +227,14 @@ final class SkillRow extends JButton
             int y = compact ? 43 : 60;
             double fraction = goal == null ? level.fraction : goal.fraction;
             g.setColor(new Color(0x404040));
-            g.fillRect(6, y, width - 12, 16);
-            g.setColor(accent.darker().darker());
-            g.fillRect(6, y, (int) Math.round((width - 12) * fraction), 16);
-            g.setColor(Color.WHITE);
+            g.fillRect(6, y + 15, width - 12, 3);
+            g.setColor(accent);
+            g.fillRect(6, y + 15, (int) Math.round((width - 12) * fraction), 3);
+            g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
             String center = fraction == 1 ? "Done" : percent(fraction);
-            g.drawString(goal == null ? "Lvl " + level.number : "Goal", 10, y + 12);
-            g.drawString(center, (width - g.getFontMetrics().stringWidth(center)) / 2, y + 12);
-            drawRight(g, goal == null ? level.target : goal.label, right - 4, y + 12);
+            g.drawString(goal == null ? "Lvl " + level.number : "Goal", 6, y + 10);
+            g.drawString(center, (width - g.getFontMetrics().stringWidth(center)) / 2, y + 10);
+            drawRight(g, goal == null ? level.target : goal.label, right, y + 10);
         }
     }
 

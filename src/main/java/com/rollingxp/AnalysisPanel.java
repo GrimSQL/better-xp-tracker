@@ -199,6 +199,11 @@ final class AnalysisPanel extends JPanel
         period.setSelectedIndex(p.ordinal());
     }
 
+    void showRate()
+    {
+        metric.setSelectedIndex(RATE);
+    }
+
     void showRecords()
     {
         tabs.setSelectedIndex(1);
