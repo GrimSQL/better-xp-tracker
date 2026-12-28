@@ -58,7 +58,12 @@ final class History
 
     Snapshot snapshot(long now, int pauseMinutes)
     {
-        Snapshot result = new Snapshot();
+        return snapshot(now, pauseMinutes, null);
+    }
+
+    Snapshot snapshot(long now, int pauseMinutes, int[] currentXp)
+    {
+        Snapshot result = new Snapshot(currentXp);
         for (Series series : gains.values())
         {
             series.indexTime(pauseMinutes * 60_000L);
@@ -66,6 +71,8 @@ final class History
         for (Period period : Period.values())
         {
             long start = now - period.millis;
+            Timeline timeline = new Timeline(period, start);
+            result.charts[period.ordinal()] = timeline;
             for (Map.Entry<Skill, Series> entry : gains.entrySet())
             {
                 Series series = entry.getValue();
@@ -74,6 +81,10 @@ final class History
                 int to = series.through(now);
                 result.xp[period.ordinal()][skill] = series.total(to) - series.total(from);
                 result.trained[period.ordinal()][skill] = series.elapsed(now, to) - series.elapsed(start, from);
+                if (to > from)
+                {
+                    timeline.plot(skill, series, from);
+                }
                 if (to > 0)
                 {
                     Gain last = series.entries.get(to - 1);
@@ -82,8 +93,14 @@ final class History
             }
             for (Session session : sessions)
             {
-                long overlap = Math.min(now, session.end) - Math.max(start, session.start);
-                result.online[period.ordinal()] += Math.max(0, overlap);
+                if (session.end > start && session.start < now)
+                {
+                    timeline.record(session);
+                }
+            }
+            for (long time : timeline.online)
+            {
+                result.online[period.ordinal()] += time;
             }
         }
         result.since = sessions.isEmpty() ? now : sessions.get(0).start;
@@ -91,14 +108,110 @@ final class History
         return result;
     }
 
+    // Sample the same prefix sums as the table. The UI never reads the mutable event lists.
+    static final class Timeline
+    {
+        final Period period;
+        final long start;
+        private final long[] online;
+        private final long[][] cumulative = new long[SKILLS + 1][];
+        private final long[][] intervalXp = new long[SKILLS + 1][];
+        private final long[][] active = new long[SKILLS + 1][];
+
+        Timeline(Period period, long start)
+        {
+            this.period = period;
+            this.start = start;
+            online = new long[period.intervals];
+        }
+
+        private void record(Session session)
+        {
+            long step = period.intervalMillis;
+            int first = (int) (Math.max(0, session.start - start) / step);
+            for (int i = first; i < period.intervals; i++)
+            {
+                long left = start + i * step;
+                if (left >= session.end)
+                {
+                    break;
+                }
+                online[i] += Math.min(session.end, left + step) - Math.max(session.start, left);
+            }
+        }
+
+        private void plot(int skill, Series series, int from)
+        {
+            cumulative[skill] = new long[period.intervals];
+            intervalXp[skill] = new long[period.intervals];
+            active[skill] = new long[period.intervals];
+            long elapsed = series.elapsed(start, from);
+            long previous = series.total(from);
+            for (int i = 0; i < period.intervals; i++)
+            {
+                long end = start + (i + 1) * period.intervalMillis;
+                int count = series.through(end);
+                cumulative[skill][i] = series.total(count) - series.total(from);
+                // A drop exactly on a divider starts its timer in the interval to the right.
+                // Count it there for rates, while the cumulative curve shows the value at end.
+                int rateEnd = count;
+                if (i + 1 < period.intervals)
+                {
+                    while (rateEnd > from && series.entries.get(rateEnd - 1).time == end)
+                    {
+                        rateEnd--;
+                    }
+                }
+                intervalXp[skill][i] = series.total(rateEnd) - previous;
+                previous = series.total(rateEnd);
+                long next = series.elapsed(end, count);
+                active[skill][i] = next - elapsed;
+                elapsed = next;
+            }
+        }
+
+        long gained(Skill skill, int i)
+        {
+            long[] points = cumulative[index(skill)];
+            return points == null || i < 0 ? 0 : points[i];
+        }
+
+        // A missing denominator is a gap, distinct from a measured zero.
+        long rate(Skill skill, int i, boolean playing, boolean idle)
+        {
+            long[] times = active[index(skill)];
+            long time = !playing ? period.intervalMillis : !idle ? online[i] : times == null ? 0 : times[i];
+            long[] gains = intervalXp[index(skill)];
+            long delta = gains == null ? 0 : gains[i];
+            return time == 0 ? -1 : Math.round(delta * 3_600_000.0 / time);
+        }
+    }
+
     static final class Snapshot
     {
+        private final Timeline[] charts = new Timeline[Period.values().length];
+        private final int[] currentXp;
         private final long[][] xp = new long[Period.values().length][SKILLS + 1];
         private final long[] online = new long[Period.values().length];
         private final long[][] trained = new long[Period.values().length][SKILLS + 1];
         private final boolean[] running = new boolean[SKILLS + 1];
         long since;
         long now;
+
+        Snapshot(int[] currentXp)
+        {
+            this.currentXp = currentXp == null ? null : currentXp.clone();
+        }
+
+        Timeline timeline(Period period)
+        {
+            return charts[period.ordinal()];
+        }
+
+        int currentXp(Skill skill)
+        {
+            return currentXp == null ? -1 : currentXp[skill.ordinal()];
+        }
 
         long gained(Period period, Skill skill)
         {

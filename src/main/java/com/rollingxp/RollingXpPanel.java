@@ -3,6 +3,7 @@ package com.rollingxp;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.awt.Graphics;
@@ -30,6 +31,7 @@ import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import net.runelite.api.Skill;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.SkillIconManager;
@@ -52,8 +54,14 @@ final class RollingXpPanel extends PluginPanel
     private final JLabel detail = heading("");
     private final JLabel empty = label("No XP in this period.", ColorScheme.LIGHT_GRAY_COLOR);
     private final Map<Period, Row> rows = new EnumMap<>(Period.class);
-    private final Map<Skill, Row> skills = new EnumMap<>(Skill.class);
-    private final NumberFormat numbers = NumberFormat.getIntegerInstance(Locale.US);
+    private final Map<Skill, SkillRow> skills = new EnumMap<>(Skill.class);
+    private static final NumberFormat NUMBERS = NumberFormat.getIntegerInstance(Locale.US);
+    private final XpChart chart = new XpChart();
+    private final JButton gains = new JButton();
+    private final JButton rates = new JButton();
+    private final JButton settings = new JButton("Timers");
+    private final JLabel range = heading("");
+    private boolean showRates = true;
     private final JPanel breakdown = new JPanel();
     private Period selected = Period.HOUR;
     private History.Snapshot snapshot;
@@ -63,7 +71,15 @@ final class RollingXpPanel extends PluginPanel
     {
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setBorder(BorderFactory.createEmptyBorder(8, 10, 10, 10));
-        line(this, labelTitle("Rolling XP"), 21);
+        JPanel top = new JPanel(new BorderLayout());
+        top.setOpaque(false);
+        top.add(labelTitle("Rolling XP"), BorderLayout.WEST);
+        settings.setName("Timers");
+        settings.setToolTipText("Show or hide XP/h and auto-pause settings");
+        settings.setFont(FontManager.getRunescapeFont());
+        settings.setPreferredSize(new Dimension(70, 23));
+        top.add(settings, BorderLayout.EAST);
+        line(this, top, 23);
         line(this, status, 19);
         status.setFont(FontManager.getRunescapeSmallFont());
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
@@ -100,8 +116,20 @@ final class RollingXpPanel extends PluginPanel
         skill.setMaximumRowCount(8);
         skill.setToolTipText("Compare total XP or one skill across all periods.");
         skill.getAccessibleContext().setAccessibleName("Skill");
-        skill.addActionListener(e -> refresh());
+        skill.addActionListener(e -> showChart());
         line(content, skill, 28);
+        JPanel options = new JPanel();
+        options.setLayout(new BoxLayout(options, BoxLayout.Y_AXIS));
+        options.setOpaque(false);
+        options.setAlignmentX(LEFT_ALIGNMENT);
+        options.setVisible(false);
+        content.add(options);
+        settings.addActionListener(e ->
+        {
+            options.setVisible(!options.isVisible());
+            settings.setText(options.isVisible() ? "Done" : "Timers");
+            revalidate();
+        });
         online.setSelected(!"false".equals(config.getConfiguration(GROUP, "online")));
         pause.setSelected(!"false".equals(config.getConfiguration(GROUP, "pause")));
         Integer saved = config.getConfiguration(GROUP, "minutes", Integer.class);
@@ -119,7 +147,7 @@ final class RollingXpPanel extends PluginPanel
             config.setConfiguration(GROUP, "online", online.isSelected());
             refresh();
         });
-        line(content, online, 25);
+        line(options, online, 25);
         JPanel controls = new JPanel(new BorderLayout(4, 0));
         controls.setOpaque(false);
         String help = "Pause each skill's XP/h timer after 1-60 minutes without XP. Total uses any XP.";
@@ -143,9 +171,33 @@ final class RollingXpPanel extends PluginPanel
         timeout.add(minutes, BorderLayout.CENTER);
         timeout.add(label("min", Color.WHITE), BorderLayout.EAST);
         controls.add(timeout, BorderLayout.EAST);
-        line(content, controls, 24);
+        line(options, controls, 24);
         timer.setFont(FontManager.getRunescapeSmallFont());
-        line(content, timer, 21);
+        JPanel chartTitle = new JPanel(new BorderLayout());
+        chartTitle.setOpaque(false);
+        chartTitle.add(range, BorderLayout.WEST);
+        chartTitle.add(timer, BorderLayout.EAST);
+        line(content, chartTitle, 25);
+        JPanel metrics = new JPanel(new GridLayout(1, 2, 1, 0));
+        metrics.setOpaque(false);
+        for (JButton metric : new JButton[]{gains, rates})
+        {
+            metric.setName(metric == rates ? "XP/h" : "XP gained");
+            metric.setToolTipText(metric == rates ? "Chart XP/h for each interval" : "Chart cumulative XP gained");
+            metric.setFont(FontManager.getRunescapeBoldFont());
+            metric.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            metric.setBorder(BorderFactory.createEmptyBorder());
+            metric.addActionListener(e ->
+            {
+                showRates = metric == rates;
+                refresh();
+            });
+            metrics.add(metric);
+        }
+        line(content, metrics, 34);
+        chart.setAlignmentX(LEFT_ALIGNMENT);
+        content.add(chart);
+        content.add(Box.createVerticalStrut(4));
         JPanel header = new JPanel(new GridLayout(1, 3));
         header.setOpaque(false);
         header.setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
@@ -155,14 +207,14 @@ final class RollingXpPanel extends PluginPanel
         line(content, header, 23);
         for (Period p : Period.values())
         {
-            Row row = new Row(p.label, true);
+            Row row = new Row(p.label);
             row.addActionListener(e ->
             {
                 selected = p;
-                refresh();
+                showChart();
             });
             rows.put(p, row);
-            line(content, row, 25);
+            line(content, row, 21);
             content.add(Box.createVerticalStrut(1));
         }
         content.add(Box.createVerticalStrut(7));
@@ -174,13 +226,18 @@ final class RollingXpPanel extends PluginPanel
         content.add(breakdown);
         for (Skill s : Skill.values())
         {
-            Row row = new Row(s.getName(), false);
-            row.title.setIcon(images.get(s));
+            SkillRow row = new SkillRow(s, icons.getSkillImage(s));
             row.addActionListener(e -> skill.setSelectedItem(s.getName()));
             skills.put(s, row);
-            line(breakdown, row, 26);
+            line(breakdown, row, 70);
         }
         updateHistory(null, null);
+    }
+
+    private void showChart()
+    {
+        refresh();
+        SwingUtilities.invokeLater(() -> getScrollPane().getVerticalScrollBar().setValue(0));
     }
 
     int pauseMinutes()
@@ -197,6 +254,7 @@ final class RollingXpPanel extends PluginPanel
     {
         snapshot = data;
         warning = message;
+        settings.setVisible(data != null);
         content.setVisible(data != null);
         refresh();
     }
@@ -216,9 +274,12 @@ final class RollingXpPanel extends PluginPanel
         pause.setEnabled(playing);
         minutes.setEnabled(idle);
         boolean paused = idle && !snapshot.running(focus);
-        timer.setText(!playing ? "XP/h includes logged-out time" : !idle ? "XP/h includes idle time"
-            : name(focus) + (paused ? " paused until next XP" : " timer running"));
-        timer.setForeground(paused ? Color.YELLOW : ColorScheme.LIGHT_GRAY_COLOR);
+        range.setText("Last " + selected.label);
+        timer.setText(!playing ? "Real time" : !idle ? "Logged in"
+            : paused ? "Paused" : "Active " + duration(snapshot.duration(selected, focus, true, true)));
+        timer.setToolTipText(paused ? "Timer resumes on the next XP gain." : "Change the XP/h basis under Timers.");
+        timer.setForeground(paused ? XpChart.GOLD : ColorScheme.LIGHT_GRAY_COLOR);
+        chart.showData(snapshot, selected, focus, playing, idle, showRates);
         long age = snapshot.now - snapshot.since;
         status.setText(warning != null ? warning : age < Period.WEEK.millis
             ? "Tracking for " + duration(age) : "7 days of history");
@@ -233,13 +294,20 @@ final class RollingXpPanel extends PluginPanel
             long gain = snapshot.gained(p, focus);
             long rate = snapshot.rate(p, focus, playing, idle);
             long elapsed = snapshot.duration(p, focus, playing, idle);
-            row.amount.setText(format(gain));
-            row.rate.setText(elapsed == 0 ? "-" : format(rate));
+            String amountText = format(gain);
+            String rateText = elapsed == 0 ? "-" : format(rate);
+            row.amount.setText(amountText);
+            row.rate.setText(rateText);
             row.highlight(p == selected);
+            if (p == selected)
+            {
+                metric(gains, amountText + " XP", !showRates, XpChart.GOLD);
+                metric(rates, rateText + " XP/h", showRates, XpChart.MINT);
+            }
             row.setToolTipText("<html>" + name(focus) + " in the last " + p.label + "<br>"
-                + numbers.format(gain) + " XP gained<br>" + (elapsed == 0 ? "Waiting for timer"
-                : numbers.format(rate) + " XP/h over " + duration(elapsed))
-                + "<br>Click for all skills</html>");
+                + NUMBERS.format(gain) + " XP gained<br>" + (elapsed == 0 ? "Waiting for timer"
+                : NUMBERS.format(rate) + " XP/h over " + duration(elapsed))
+                + "<br>Click to chart this period</html>");
         }
         detail.setText("XP by skill  /  Last " + selected.label);
         Skill[] sorted = skills.keySet().toArray(new Skill[0]);
@@ -247,7 +315,7 @@ final class RollingXpPanel extends PluginPanel
         int count = 0;
         for (Skill s : sorted)
         {
-            Row row = skills.get(s);
+            SkillRow row = skills.get(s);
             long gain = snapshot.gained(selected, s);
             row.setVisible(gain > 0);
             if (gain > 0)
@@ -257,9 +325,7 @@ final class RollingXpPanel extends PluginPanel
                     breakdown.setComponentZOrder(row, count);
                 }
                 count++;
-                row.highlight(s == focus);
-                row.amount.setText(numbers.format(gain) + " XP");
-                row.setToolTipText("Compare " + s.getName() + " across all periods");
+                row.update(snapshot, selected, focus, playing, idle);
             }
         }
         empty.setVisible(count == 0);
@@ -267,11 +333,18 @@ final class RollingXpPanel extends PluginPanel
         repaint();
     }
 
-    private String format(long n)
+    private static void metric(JButton button, String text, boolean selected, Color color)
+    {
+        button.setText(text);
+        button.setForeground(selected ? color : Color.WHITE);
+        button.setBorder(BorderFactory.createMatteBorder(0, 0, 2, 0, selected ? color : ColorScheme.MEDIUM_GRAY_COLOR));
+    }
+
+    static String format(long n)
     {
         if (n < 10_000_000)
         {
-            return numbers.format(n);
+            return NUMBERS.format(n);
         }
         return String.format(Locale.US, "%.2f%s", n / (n >= 1_000_000_000 ? 1e9 : 1e6), n >= 1_000_000_000 ? "B" : "M");
     }
@@ -286,6 +359,10 @@ final class RollingXpPanel extends PluginPanel
         if (minutes < 60)
         {
             return minutes + "m";
+        }
+        if (minutes >= 1440)
+        {
+            return minutes / 1440 + "d " + minutes / 60 % 24 + "h";
         }
         return minutes / 60 + "h " + minutes % 60 + "m";
     }
@@ -336,22 +413,20 @@ final class RollingXpPanel extends PluginPanel
         final JLabel rate = right(label("", ColorScheme.LIGHT_GRAY_COLOR));
         private boolean highlighted;
 
-        Row(String text, boolean period)
+        Row(String text)
         {
             title = label(text, Color.WHITE);
             setName(text);
             getAccessibleContext().setAccessibleName(text);
-            setLayout(period ? new GridLayout(1, 3) : new BorderLayout());
+            setLayout(new GridLayout(1, 3));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setBorder(BorderFactory.createEmptyBorder(0, 5, 0, 5));
             setContentAreaFilled(false);
             setOpaque(false);
             setRolloverEnabled(true);
             add(title, BorderLayout.WEST);
             add(amount, BorderLayout.EAST);
-            if (period)
-            {
-                add(rate);
-            }
+            add(rate);
             getModel().addChangeListener(e -> paintState());
             addFocusListener(new FocusAdapter()
             {
@@ -363,7 +438,9 @@ final class RollingXpPanel extends PluginPanel
         void highlight(boolean value)
         {
             highlighted = value;
-            title.setForeground(value ? ColorScheme.BRAND_ORANGE : Color.WHITE);
+            title.setForeground(value ? XpChart.GOLD : Color.WHITE);
+            title.setFont(value ? FontManager.getRunescapeBoldFont() : FontManager.getRunescapeFont());
+            rate.setForeground(value ? XpChart.MINT : ColorScheme.LIGHT_GRAY_COLOR);
             paintState();
         }
 

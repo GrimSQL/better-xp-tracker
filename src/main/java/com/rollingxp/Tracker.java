@@ -72,7 +72,7 @@ final class Tracker
 
     History.Snapshot snapshot(int pauseMinutes)
     {
-        return history.snapshot(lastSample, pauseMinutes);
+        return history.snapshot(lastSample, pauseMinutes, previous);
     }
 
     String warning()

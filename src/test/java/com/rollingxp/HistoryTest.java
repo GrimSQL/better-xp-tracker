@@ -43,6 +43,63 @@ public class HistoryTest
         }
     }
 
+    @Test public void cumulativeChartMatchesTableForEveryWindow()
+    {
+        History h = new History();
+        long now = WEEK.millis;
+        for (long t = 0; t <= now; t += 119_000)
+        {
+            h.sample(t, xp(100, 25));
+        }
+        h.sample(now, xp(1, 2));
+        History.Snapshot s = h.snapshot(now, 5);
+        for (Period p : Period.values())
+        {
+            History.Timeline timeline = s.timeline(p);
+            assertEquals(now, timeline.start + p.intervals * p.intervalMillis);
+            for (Skill skill : new Skill[]{MINING, SMITHING, AGILITY, History.TOTAL})
+            {
+                for (int i = 0; i < p.intervals; i++)
+                {
+                    assertTrue(timeline.gained(skill, i) >= timeline.gained(skill, i - 1));
+                }
+                assertEquals(s.gained(p, skill), timeline.gained(skill, p.intervals - 1));
+            }
+        }
+    }
+
+    @Test public void rateAtDividerUsesFollowingActiveTime()
+    {
+        History h = new History();
+        h.sample(0, xp(0, 0));
+        idle(h, 0, 120_000);
+        h.sample(120_000, xp(195, 0));
+        idle(h, 120_000, 240_000);
+        History.Timeline line = h.snapshot(HOUR.millis, 2).timeline(HOUR);
+        assertEquals(195, line.gained(MINING, 0));
+        assertEquals(-1, line.rate(MINING, 0, true, true));
+        assertEquals(5850, line.rate(MINING, 1, true, true));
+        assertEquals(0, line.rate(MINING, 0, true, false));
+        assertEquals(-1, line.rate(MINING, 2, true, false));
+        assertEquals(0, line.rate(MINING, 2, false, false));
+    }
+
+    @Test public void chartExcludesIdleAndLoggedOutTime()
+    {
+        History h = new History();
+        h.sample(0, xp(0, 0));
+        h.sample(5000, xp(100, 0));
+        idle(h, 5000, 85_000);
+        h.disconnect();
+        h.sample(100_000, xp(0, 0));
+        idle(h, 100_000, 120_000);
+        History.Timeline line = h.snapshot(HOUR.millis, 1).timeline(HOUR);
+        assertEquals(6000, line.rate(MINING, 0, true, true));
+        assertEquals(3429, line.rate(MINING, 0, true, false));
+        assertEquals(3000, line.rate(MINING, 0, false, false));
+        assertEquals(6000, line.rate(History.TOTAL, 0, true, true));
+    }
+
     @Test public void timersPauseIndependentlyAndRecalculate()
     {
         History h = new History();

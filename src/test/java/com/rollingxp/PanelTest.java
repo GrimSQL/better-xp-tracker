@@ -84,7 +84,8 @@ public class PanelTest
         for (int t = 0; t <= 7200; t += 10)
         {
             int[] gains = new int[Skill.values().length];
-            gains[Skill.STRENGTH.ordinal()] = t < 5400 ? 145 : t < 6350 ? 210 : t < 6900 ? 193 : 247;
+            int wave = (int) (50 * Math.sin(t / 172.0) + 35 * Math.sin(t / 65.0));
+            gains[Skill.STRENGTH.ordinal()] = t < 5400 ? 145 + wave : 203 + wave;
             gains[Skill.HITPOINTS.ordinal()] = gains[Skill.STRENGTH.ordinal()] / 3;
             gains[Skill.SLAYER.ordinal()] = t % 60 == 0 ? 193 : 0;
             gains[Skill.MAGIC.ordinal()] = t < 4200 ? 35 : 0;
@@ -92,6 +93,33 @@ public class PanelTest
             h.sample(t * 1000L, gains);
         }
         return h;
+    }
+
+    @Test public void levelsBeyond99AndCap() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            History h = new History();
+            int[] earned = new int[Skill.values().length];
+            earned[Skill.WOODCUTTING.ordinal()] = 9_999_999;
+            h.sample(0, earned);
+            h.sample(1000, new int[Skill.values().length]);
+            SkillRow row = new SkillRow(Skill.WOODCUTTING, new SkillIconManager().getSkillImage(Skill.WOODCUTTING));
+            int[] xp = new int[Skill.values().length];
+            xp[Skill.WOODCUTTING.ordinal()] = net.runelite.api.Experience.getXpForLevel(99);
+            row.update(h.snapshot(1000, 5, xp), Period.HOUR, null, true, true);
+            assertTrue(row.getToolTipText().contains("level 100"));
+            render(row, "long-name", 205, 70);
+            xp[Skill.WOODCUTTING.ordinal()] = 199_999_999;
+            row.update(h.snapshot(1000, 5, xp), Period.HOUR, null, true, true);
+            assertTrue(row.getToolTipText().contains("1 XP to 200M XP"));
+            xp[Skill.WOODCUTTING.ordinal()]++;
+            row.update(h.snapshot(1000, 5, xp), Period.HOUR, null, true, true);
+            assertTrue(row.getToolTipText().contains("200M XP"));
+            render(row, "max", 205, 70);
+            assertEquals("1h 1m", SkillRow.estimate(601, 600));
+        });
     }
 
     @Test public void toolbarIcon() throws Exception
@@ -113,15 +141,34 @@ public class PanelTest
             ConfigManager config = mock(ConfigManager.class);
             RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
             render(panel.getWrappedPanel(), "login", 242, 120);
+            assertFalse(find(panel, JButton.class).stream().anyMatch(b -> "Timers".equals(b.getName()) && b.isVisible()));
             History h = new History();
             h.sample(0, new int[Skill.values().length]);
             panel.updateHistory(h.snapshot(0, 5), null);
             render(panel.getWrappedPanel(), "empty", 242, 540);
             h = demo();
-            History.Snapshot snapshot = h.snapshot(7200_000, 5);
+            int[] current = new int[Skill.values().length];
+            java.util.Arrays.fill(current, 7_000_000);
+            current[Skill.STRENGTH.ordinal()] = 12_345_678;
+            current[Skill.HITPOINTS.ordinal()] = 14_112_345;
+            current[Skill.SLAYER.ordinal()] = 9_000_000;
+            History.Snapshot snapshot = h.snapshot(7200_000, 5, current);
             panel.updateHistory(snapshot, null);
-            render(panel.getWrappedPanel(), "total", 242, 640);
+            render(panel.getWrappedPanel(), "total", 242, 825);
+            click(panel, "Strength");
+            click(panel, "XP gained");
+            click(panel, "Chart");
+            render(panel.getWrappedPanel(), "curve", 242, 820);
+            XpChart chart = find(panel, XpChart.class).get(0);
+            assertEquals(196, chart.getHeight());
+            chart.dispatchEvent(new java.awt.event.MouseEvent(chart, java.awt.event.MouseEvent.MOUSE_MOVED,
+                0, 0, 130, 45, 0, false));
+            render(panel.getWrappedPanel(), "reading", 242, 820);
+            click(panel, "Chart");
+            click(panel, "XP/h");
+            find(panel, JComboBox.class).get(0).setSelectedIndex(0);
             render(panel.getWrappedPanel(), "scroll", 242, 490);
+            assertEquals(103, chart.getHeight());
             assertTrue(panel.getWidth() < 242);
             JButton hour = find(panel, JButton.class).stream().filter(b -> "1 hour".equals(b.getName()))
                 .findFirst().orElseThrow();
@@ -140,14 +187,15 @@ public class PanelTest
             assertTrue(boxes.get(0).isSelected());
             assertTrue(boxes.get(1).isSelected());
             assertEquals(5, panel.pauseMinutes());
+            click(panel, "Timers");
             minutes.setValue(2);
-            panel.updateHistory(h.snapshot(7200_000, 2), null);
+            panel.updateHistory(h.snapshot(7200_000, 2, current), null);
             assertEquals(2, panel.pauseMinutes());
             verify(config).setConfiguration("rollingxp", "minutes", 2);
             click(panel, "12 hours");
             click(panel, "Woodcutting");
             assertEquals("Woodcutting", skill.getSelectedItem());
-            render(panel.getWrappedPanel(), "paused", 242, 660);
+            render(panel.getWrappedPanel(), "paused", 242, 820);
             boxes.get(1).doClick();
             assertFalse(minutes.isEnabled());
             verify(config).setConfiguration("rollingxp", "pause", false);
@@ -163,7 +211,7 @@ public class PanelTest
             java.util.Arrays.fill(large, 180_000_000);
             h.sample(7201_000, large);
             skill.setSelectedIndex(0);
-            panel.updateHistory(h.snapshot(7201_000, 2), null);
+            panel.updateHistory(h.snapshot(7201_000, 2, large), null);
             render(panel.getWrappedPanel(), "large", 242, 720);
             panel.updateHistory(null, null);
             assertFalse(skill.getParent().isVisible());

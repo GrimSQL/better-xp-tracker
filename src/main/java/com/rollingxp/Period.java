@@ -6,19 +6,28 @@ enum Period
     FIFTEEN_MINUTES("15 min", 15),
     HALF_HOUR("30 min", 30),
     HOUR("1 hour", 60),
-    THREE_HOURS("3 hours", 180),
-    SIX_HOURS("6 hours", 360),
-    HALF_DAY("12 hours", 720),
-    DAY("24 hours", 1440),
-    THREE_DAYS("3 days", 4320),
-    WEEK("7 days", 10080);
+    THREE_HOURS("3 hours", 180, 36),
+    SIX_HOURS("6 hours", 360, 36),
+    HALF_DAY("12 hours", 720, 24),
+    DAY("24 hours", 1440, 24),
+    THREE_DAYS("3 days", 4320, 36),
+    WEEK("7 days", 10080, 28);
 
     final String label;
     final long millis;
+    final int intervals;
+    final long intervalMillis;
 
     Period(String label, int minutes)
     {
+        this(label, minutes, 30);
+    }
+
+    Period(String label, int minutes, int intervals)
+    {
         this.label = label;
         this.millis = minutes * 60_000L;
+        this.intervals = intervals;
+        this.intervalMillis = millis / intervals;
     }
 }

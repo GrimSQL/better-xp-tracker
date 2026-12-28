@@ -2,11 +2,16 @@
 
 Compare XP gained and XP per hour across ten moving windows, from 5 minutes to 7 days. The plugin runs alongside RuneLite's XP Tracker and keeps its own history.
 
-![RuneLite sidebar with simulated gains](docs/total.png)
+![Hourly rates with simulated gains](docs/total.png) ![Expanded Strength graph with simulated gains](docs/curve.png)
 
 ## Using the sidebar
 
-Open the gold stopwatch in the RuneLite sidebar. The initial view shows **Total** across all periods. Pick a skill from the dropdown or click a skill below the table. Click a period to see which skills contributed, ordered by XP gained. Hover over a period for the full figures and the time used for XP/h.
+Open the gold stopwatch in the RuneLite sidebar. The initial view shows **Total** across all periods. Click a period to chart it and see which skills contributed. Pick a skill from the dropdown or click its row below the table to see that skill's history.
+
+* **XP** shows cumulative gains from the start of the selected period. **XP/h** shows the rate in each interval. The number above the plot covers the entire selected period. Gaps in the bars indicate missing timer data.
+* Click the plot to expand or shrink it. Hover to inspect an interval or focus the chart and use the arrow keys. Escape clears the reading.
+* Each skill shows gains, rate, XP left and estimated training time to the next level. Progress continues through virtual levels after 99, with 200M XP as the final goal. Hover for exact figures. A paused skill keeps its recorded rate.
+* Open **Timers** to change how XP/h is calculated. Hover over a period for the full figures and the time used for XP/h.
 
 The last 5, 15 and 30 minutes, 1, 3, 6, 12 and 24 hours, and 3 and 7 days always follow real time. Gains expire individually as they leave each window. There is no midnight reset.
 
