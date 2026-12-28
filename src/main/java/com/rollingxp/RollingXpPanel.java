@@ -632,7 +632,7 @@ final class RollingXpPanel extends PluginPanel
     {
         if (frame == null)
         {
-            frame = new JFrame("Rolling XP");
+            frame = new JFrame("Better XP Tracker");
             frame.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
             frame.setMinimumSize(new Dimension(780, 530));
             frame.setIconImage(ImageUtil.loadImageResource(getClass(), "icon.png"));

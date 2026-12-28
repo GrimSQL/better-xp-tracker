@@ -1,4 +1,4 @@
-# Rolling XP
+# Better XP Tracker
 
 Compare XP gained and XP per hour across ten moving windows, from 5 minutes to 7 days. The plugin runs alongside RuneLite's XP Tracker and keeps its own history.
 
@@ -24,7 +24,7 @@ Pick a skill from the dropdown to filter the table or click a skill row to open 
 * Each skill shows gains, rate and estimated training time. Open the row for XP left, active time and the best recorded five-minute gain extrapolated to XP/h. Progress continues through virtual levels after 99, with 200M XP as the final goal. A paused skill keeps its recorded rate while the relevant gains remain in the window.
 * Action estimates appear when at least five XP-bearing ticks vary by at most one XP in the selected window. Multiple gains on one tick count as a single action. Mixed activities can skew the estimate.
 * In **Goals**, choose the next level, 99, a custom level up to 126, 20M, 50M, 100M, 200M or any XP target. For a daily or weekly gain, enter your planned remaining training minutes to calculate the required XP/h. Update that time manually as your plans change. Goals reset at local midnight each day or on Monday for weekly goals. Pins and goals are specific to the character.
-* Collapse sections using their headings. RuneLite's Rolling XP settings let you choose the starting period, remember the last skill, change the layout, toggle trends and progress bars, hide paused skills, change skill colors, enable animations and overlay the previous period.
+* Collapse sections using their headings. RuneLite's Better XP Tracker settings let you choose the starting period, remember the last skill, change the layout, toggle trends and progress bars, hide paused skills, change skill colors, enable animations and overlay the previous period.
 * Open **Timers** to change how XP/h is calculated. Hover over a period for the full figures and the time used for XP/h.
 
 ## Analysis and personal records
@@ -59,7 +59,7 @@ Detailed gains are retained for 14 days plus one hour so the previous week can b
 
 ## Running and testing
 
-With a JDK installed (tested with Java 21), double-click **Start Rolling XP.cmd** on Windows or run `./gradlew run` from the repository. This opens a RuneLite development client with Rolling XP bundled for local testing. The regular client is unchanged.
+With a JDK installed (tested with Java 21), double-click **Start Better XP Tracker.cmd** on Windows or run `./gradlew run` from the repository. This opens a RuneLite development client with Better XP Tracker bundled for local testing. The regular client is unchanged.
 
 Run `gradlew.bat clean check jar` on Windows or `./gradlew clean check jar` on other platforms. Tests render RuneLite sidebar previews with synthetic data under `build/screens/`. The JAR in `build/libs/` is a plugin artifact and requires a RuneLite host.
 

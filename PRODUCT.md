@@ -1,4 +1,4 @@
-# Rolling XP
+# Better XP Tracker
 
 ## Platform
 RuneLite desktop, Java Swing. Players compare recent XP gains for a skill or all skills without resetting the built-in tracker. Required rolling intervals include 5 and 30 minutes, 1, 12 and 24 hours, and 7 days.

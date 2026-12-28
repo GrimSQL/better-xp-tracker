@@ -2,8 +2,10 @@ package com.rollingxp;
 
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import javax.swing.SwingUtilities;
@@ -16,6 +18,7 @@ import net.runelite.client.RuneLite;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.game.SkillIconManager;
+import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import org.junit.Test;
@@ -38,6 +41,20 @@ public class PluginTest
     @Spy SkillIconManager icons = new SkillIconManager();
     @InjectMocks RollingXpPlugin plugin;
 
+    @Test public void pluginHubAndClientUseTheSameNameAndSearchTerms() throws Exception
+    {
+        Properties hub = new Properties();
+        try (InputStream input = Files.newInputStream(Path.of("runelite-plugin.properties")))
+        {
+            hub.load(input);
+        }
+        PluginDescriptor descriptor = RollingXpPlugin.class.getAnnotation(PluginDescriptor.class);
+        assertEquals("Better XP Tracker", descriptor.name());
+        assertEquals(descriptor.name(), hub.getProperty("displayName"));
+        assertEquals(RollingXpPlugin.class.getName(), hub.getProperty("plugins"));
+        assertArrayEquals(descriptor.tags(), hub.getProperty("tags").split(","));
+    }
+
     @Test public void toolbarAndLoginLifecycle() throws Exception
     {
         Path directory = RuneLite.RUNELITE_DIR.toPath().resolve("rolling-xp");
@@ -56,6 +73,7 @@ public class PluginTest
         bus.register(plugin);
         ArgumentCaptor<NavigationButton> added = ArgumentCaptor.forClass(NavigationButton.class);
         verify(toolbar).addNavigation(added.capture());
+        assertEquals("Better XP Tracker", added.getValue().getTooltip());
         assertEquals(20, added.getValue().getIcon().getWidth());
         assertTrue(added.getValue().getPanel() instanceof RollingXpPanel);
         RollingXpPanel panel = (RollingXpPanel) added.getValue().getPanel();

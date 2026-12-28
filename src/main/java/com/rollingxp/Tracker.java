@@ -113,7 +113,7 @@ final class Tracker
         }
         catch (IOException | IllegalArgumentException e)
         {
-            LOG.warn("Cannot read Rolling XP history. Keeping existing file.", e);
+            LOG.warn("Cannot read Better XP Tracker history. Keeping existing file.", e);
             readFailed = true;
             return new History();
         }
@@ -149,7 +149,7 @@ final class Tracker
         {
             if (!saveFailed)
             {
-                LOG.warn("Cannot save Rolling XP history", e);
+                LOG.warn("Cannot save Better XP Tracker history", e);
             }
             saveFailed = true;
         }

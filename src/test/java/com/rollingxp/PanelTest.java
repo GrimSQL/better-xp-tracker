@@ -179,6 +179,7 @@ public class PanelTest
                 panel.setQuery((start, end, bins, online, idle, done) ->
                     done.accept(h.query(start, end, bins, online, idle)));
                 JFrame window = panel.prepareAnalysis(false, null);
+                assertEquals("Better XP Tracker", window.getTitle());
                 assertTrue(window.isDisplayable());
                 assertTrue(window.isResizable());
                 assertEquals(900, window.getContentPane().getWidth());

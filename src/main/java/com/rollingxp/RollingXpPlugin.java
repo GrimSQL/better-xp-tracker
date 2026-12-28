@@ -22,9 +22,9 @@ import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.util.ImageUtil;
 
 @PluginDescriptor(
-    name = "Rolling XP",
+    name = "Better XP Tracker",
     description = "Compare XP rates, track goals and review personal records across sessions",
-    tags = {"experience", "history", "rates", "skills", "tracker"}
+    tags = {"xp", "experience", "tracker", "rolling", "rates", "history", "skills", "graph", "goals", "records", "timer"}
 )
 public class RollingXpPlugin extends Plugin
 {
@@ -89,7 +89,7 @@ public class RollingXpPlugin extends Plugin
             });
         });
         button = NavigationButton.builder()
-            .tooltip("Rolling XP")
+            .tooltip("Better XP Tracker")
             .priority(6)
             .icon(ImageUtil.resizeImage(ImageUtil.loadImageResource(getClass(), "icon.png"), 20, 20))
             .panel(panel)

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 48 48">
-  <title>Rolling XP: brass stopwatch with rising bars</title>
+  <title>Better XP Tracker: brass stopwatch with rising bars</title>
   <g stroke="#271609" stroke-width="2" stroke-linejoin="round">
     <path d="M20 11V7H17V2H31V7H28V11 M34 12L39 7L43 11L38 16" fill="#edaa3e"/>
     <circle cx="24" cy="26" r="20" fill="#ab561b"/>
