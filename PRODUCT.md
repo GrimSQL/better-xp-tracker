@@ -1,0 +1,10 @@
+# Rolling XP
+
+## Platform
+RuneLite desktop, Java Swing. Players compare recent XP gains for a skill or all skills without resetting the built-in tracker. Required rolling intervals include 5 and 30 minutes, 1, 12 and 24 hours, and 7 days.
+
+## Workflow
+Open with all periods for Total. Default to logged-in time, pause on logout and support a configurable inactivity threshold for each skill. Users can include all idle or logged-out time in XP/h.
+
+## Working assumptions
+Keep history locally per RuneScape profile across restarts. Only observed gains count. Use English labels and standard RuneLite interactions.

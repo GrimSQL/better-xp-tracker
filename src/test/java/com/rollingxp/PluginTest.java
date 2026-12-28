@@ -1,0 +1,86 @@
+package com.rollingxp;
+
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+import java.util.concurrent.ScheduledExecutorService;
+import javax.swing.SwingUtilities;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.Skill;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
+import net.runelite.client.RuneLite;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.game.SkillIconManager;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Spy;
+import org.mockito.junit.MockitoJUnitRunner;
+import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
+
+@RunWith(MockitoJUnitRunner.class)
+public class PluginTest
+{
+    @Mock Client client;
+    @Mock ConfigManager config;
+    @Mock ClientToolbar toolbar;
+    @Mock ScheduledExecutorService executor;
+    @Spy SkillIconManager icons = new SkillIconManager();
+    @InjectMocks RollingXpPlugin plugin;
+
+    @Test public void toolbarAndLoginLifecycle() throws Exception
+    {
+        Path directory = RuneLite.RUNELITE_DIR.toPath().resolve("rolling-xp");
+        assertTrue(directory.toAbsolutePath().startsWith(Path.of("build/test-home").toAbsolutePath()));
+        String profile = UUID.randomUUID().toString();
+        when(config.getRSProfileKey()).thenReturn(profile);
+        when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+        when(client.getSkillExperience(Skill.AGILITY)).thenReturn(1000, 1100, 9000, 9025);
+        doAnswer(call ->
+        {
+            call.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(executor).execute(any(Runnable.class));
+        EventBus bus = new EventBus(error -> { throw new AssertionError(error); });
+        SwingUtilities.invokeAndWait(plugin::startUp);
+        bus.register(plugin);
+        ArgumentCaptor<NavigationButton> added = ArgumentCaptor.forClass(NavigationButton.class);
+        verify(toolbar).addNavigation(added.capture());
+        assertEquals(20, added.getValue().getIcon().getWidth());
+        assertTrue(added.getValue().getPanel() instanceof RollingXpPanel);
+        for (GameState state : new GameState[]{GameState.LOGGING_IN, GameState.HOPPING})
+        {
+            GameStateChanged change = new GameStateChanged();
+            change.setGameState(state);
+            bus.post(change);
+            bus.post(new GameTick());
+            bus.post(new GameTick());
+            bus.post(new GameTick());
+        }
+        bus.unregister(plugin);
+        SwingUtilities.invokeAndWait(plugin::shutDown);
+        verify(toolbar).removeNavigation(added.getValue());
+        verify(client, times(4)).getSkillExperience(Skill.AGILITY);
+        String filename = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            profile.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".bin";
+        Path file = directory.resolve(filename);
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file))))
+        {
+            long now = System.currentTimeMillis();
+            History.Snapshot snapshot = History.read(in, now).snapshot(now, 5);
+            assertEquals(125, snapshot.gained(Period.HOUR, Skill.AGILITY));
+            assertEquals(125, snapshot.gained(Period.HOUR, History.TOTAL));
+        }
+        Files.delete(file);
+    }
+}

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 48 48">
+  <title>Rolling XP: brass stopwatch with rising bars</title>
+  <g stroke="#271609" stroke-width="2" stroke-linejoin="round">
+    <path d="M20 11V7H17V2H31V7H28V11 M34 12L39 7L43 11L38 16" fill="#edaa3e"/>
+    <circle cx="24" cy="26" r="20" fill="#ab561b"/>
+    <circle cx="24" cy="25" r="18" fill="#ffbf41" stroke="none"/>
+    <circle cx="24" cy="26" r="15" fill="#15242a"/>
+  </g>
+  <path d="M8 21Q12 8 26 9 M19 4H28" fill="none" stroke="#fff299" stroke-width="2" stroke-linecap="round"/>
+  <path fill="#59d3b1" d="M14 34V28H19V34Z M21.5 34V23H26.5V34Z M29 34V17H34V34Z"/>
+  <path fill="#c6ffdb" d="M14 28H19V30H14Z M21.5 23H26.5V25H21.5Z M29 17H34V19H29Z"/>
+</svg>

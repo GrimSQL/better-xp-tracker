@@ -1,0 +1,163 @@
+package com.rollingxp;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import net.runelite.api.Skill;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import static com.rollingxp.Period.*;
+import static net.runelite.api.Skill.*;
+import static org.junit.Assert.*;
+
+public class HistoryTest
+{
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+
+    private static int[] xp(int mining, int smithing)
+    {
+        int[] values = new int[Skill.values().length];
+        values[MINING.ordinal()] = mining;
+        values[SMITHING.ordinal()] = smithing;
+        return values;
+    }
+
+    private static void idle(History history, long from, long to)
+    {
+        for (long t = from + 10_000; t <= to; t += 10_000)
+        {
+            history.sample(t, xp(0, 0));
+        }
+    }
+
+    @Test public void exactRollingBoundaries()
+    {
+        for (Period p : Period.values())
+        {
+            History history = new History();
+            history.sample(1, xp(100, 50));
+            history.sample(2, xp(20, 0));
+            assertEquals(170, history.snapshot(p.millis, 5).gained(p, History.TOTAL));
+            assertEquals(20, history.snapshot(p.millis + 1, 5).gained(p, History.TOTAL));
+            assertEquals(0, history.snapshot(p.millis + 2, 5).gained(p, History.TOTAL));
+        }
+    }
+
+    @Test public void timersPauseIndependentlyAndRecalculate()
+    {
+        History h = new History();
+        h.sample(0, xp(100, 0));
+        idle(h, 0, 90_000);
+        h.sample(90_000, xp(0, 500));
+        idle(h, 90_000, 120_000);
+        History.Snapshot s = h.snapshot(120_000, 1);
+        assertFalse(s.running(MINING));
+        assertTrue(s.running(SMITHING));
+        assertTrue(s.running(History.TOTAL));
+        assertEquals(60_000, s.duration(HOUR, MINING, true, true));
+        assertEquals(30_000, s.duration(HOUR, SMITHING, true, true));
+        assertEquals(90_000, s.duration(HOUR, History.TOTAL, true, true));
+        assertEquals(6000, s.rate(HOUR, MINING, true, true));
+        assertEquals(3000, s.rate(HOUR, MINING, true, false));
+        assertEquals(100, s.rate(HOUR, MINING, false, false));
+        assertEquals(100, s.rate(HOUR, MINING, false, true));
+        assertEquals(3000, h.snapshot(120_000, 5).rate(HOUR, MINING, true, true));
+        h.sample(120_000, xp(50, 0));
+        idle(h, 120_000, 150_000);
+        s = h.snapshot(150_000, 1);
+        assertEquals(90_000, s.duration(HOUR, MINING, true, true));
+        assertTrue(s.running(MINING));
+        assertFalse(s.running(SMITHING));
+        assertEquals(650, s.gained(HOUR, History.TOTAL));
+    }
+
+    @Test public void windowClipsAnAlreadyRunningTimer()
+    {
+        History h = new History();
+        h.sample(0, xp(100, 0));
+        idle(h, 0, 180_000);
+        h.sample(180_000, xp(15, 0));
+        idle(h, 180_000, 330_000);
+        History.Snapshot s = h.snapshot(330_000, 2);
+        assertEquals(15, s.gained(FIVE_MINUTES, MINING));
+        assertEquals(210_000, s.duration(FIVE_MINUTES, MINING, true, true));
+        assertEquals(300_000, s.onlineMillis(FIVE_MINUTES));
+    }
+
+    @Test public void logoutAndWorldHopDoNotCountOfflineTimeOrXp()
+    {
+        Tracker tracker = new Tracker(temp.getRoot().toPath());
+        tracker.tick("main", 0, xp(1000, 5000));
+        tracker.tick("main", 1000, xp(1100, 5025));
+        tracker.tick("main", 5000, xp(1100, 5025));
+        tracker.disconnect();
+        tracker.tick("main", 100_000, xp(10000, 5050));
+        tracker.tick("main", 101_000, xp(10020, 5050));
+        tracker.tick("main", 104_000, xp(10020, 5050));
+        History.Snapshot s = tracker.snapshot(5);
+        assertEquals(145, s.gained(HOUR, History.TOTAL));
+        assertEquals(9000, s.onlineMillis(HOUR));
+        assertEquals(7000, s.duration(HOUR, MINING, true, true));
+        assertEquals(4000, s.duration(HOUR, SMITHING, true, true));
+        assertFalse(s.running(SMITHING));
+    }
+
+    @Test public void restartAccountChangeAndWeekExpiry()
+    {
+        Path dir = temp.getRoot().toPath();
+        Tracker tracker = new Tracker(dir);
+        tracker.tick("main", 0, xp(9000, 0));
+        tracker.tick("main", 1000, xp(9100, 0));
+        tracker.tick("main", 4000, xp(9100, 0));
+        tracker.tick("alt", 5000, xp(30000, 30000));
+        assertEquals(0, tracker.snapshot(5).gained(WEEK, History.TOTAL));
+        tracker.tick("alt", 6000, xp(30001, 30000));
+        tracker.disconnect();
+        tracker = new Tracker(dir);
+        tracker.tick("main", 7000, xp(9500, 10));
+        assertEquals(100, tracker.snapshot(5).gained(WEEK, History.TOTAL));
+        assertEquals(3000, tracker.snapshot(5).duration(HOUR, MINING, true, true));
+        tracker.tick("main", 8000, xp(1, 10));
+        tracker.tick("main", 9000, xp(5, 10));
+        assertEquals(104, tracker.snapshot(5).gained(WEEK, History.TOTAL));
+        tracker.tick("main", WEEK.millis + 1000, xp(5, 10));
+        assertEquals(4, tracker.snapshot(5).gained(WEEK, History.TOTAL));
+        tracker.tick("main", WEEK.millis + HOUR.millis + 15_000, xp(105, 10));
+        assertEquals(100, tracker.snapshot(5).gained(WEEK, History.TOTAL));
+        tracker.disconnect();
+        tracker = new Tracker(dir);
+        tracker.tick("main", WEEK.millis + HOUR.millis + 20_000, xp(105, 10));
+        assertEquals(100, tracker.snapshot(5).gained(WEEK, MINING));
+        assertNull(tracker.warning());
+    }
+
+    @Test public void clippedHistoryIsNotReintroducedBySaving()
+    {
+        History h = new History();
+        h.sample(0, xp(10, 0));
+        long later = WEEK.millis + HOUR.millis;
+        h.sample(later, xp(15, 0));
+        h.sample(later + 1000, xp(0, 0));
+        h.snapshot(later + 1000, 5);
+        h.prune(later + 1000);
+        History.Snapshot s = h.snapshot(later + 1000, 5);
+        assertEquals(15, s.gained(WEEK, History.TOTAL));
+        assertEquals(1000, s.duration(WEEK, History.TOTAL, true, true));
+    }
+
+    @Test public void unreadableFileIsPreserved() throws Exception
+    {
+        Path dir = temp.getRoot().toPath();
+        Tracker tracker = new Tracker(dir);
+        tracker.tick("main", 0, xp(0, 0));
+        tracker.disconnect();
+        Path file = temp.getRoot().listFiles()[0].toPath();
+        byte[] bad = {1, 2, 3};
+        Files.write(file, bad);
+        tracker = new Tracker(dir);
+        tracker.tick("main", 100, xp(0, 0));
+        assertNotNull(tracker.warning());
+        tracker.disconnect();
+        assertArrayEquals(bad, Files.readAllBytes(file));
+    }
+}
