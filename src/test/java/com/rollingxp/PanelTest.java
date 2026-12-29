@@ -66,6 +66,9 @@ public class PanelTest
         invalidateTree(component);
         component.setSize(width, height);
         layout(component);
+        // The viewport reports its actual extent during the first layout pass.
+        invalidateTree(component);
+        layout(component);
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         component.printAll(g);
@@ -267,6 +270,10 @@ public class PanelTest
             assertTrue(RuneLiteLAF.setup());
             ConfigManager config = mock(ConfigManager.class);
             when(config.getRSProfileKey()).thenReturn("test");
+            when(config.getConfig(RollingXpConfig.class)).thenReturn(new RollingXpConfig()
+            {
+                @Override public SkillOrder skillOrder() { return SkillOrder.MOST_XP; }
+            });
             RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
             History h = demo();
             Runnable refresh = () ->
@@ -311,6 +318,110 @@ public class PanelTest
         });
     }
 
+    @Test public void simplePreferencesSwitchSortAndLimitWithoutChangingTotals() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            class Preferences implements RollingXpConfig
+            {
+                SkillLimit limit = SkillLimit.ALL;
+                SkillOrder order = SkillOrder.ACTIVE_FIRST;
+                @Override public SkillLimit simpleSkills() { return limit; }
+                @Override public SkillOrder skillOrder() { return order; }
+            }
+            Preferences prefs = new Preferences();
+            ConfigManager config = mock(ConfigManager.class);
+            when(config.getConfig(RollingXpConfig.class)).thenReturn(prefs);
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
+            History h = new History();
+            h.sample(-10_000, new int[Skill.values().length]);
+            for (int t = 0; t <= 1800; t += 10)
+            {
+                int[] xp = new int[Skill.values().length];
+                int melee = t < 1350 ? 660 + (int) (125 * Math.sin(t / 100.0)) : 0;
+                int spell = t >= 1500 ? 385 + (int) (65 * Math.cos(t / 80.0)) : 0;
+                xp[Skill.STRENGTH.ordinal()] = melee;
+                xp[Skill.MAGIC.ordinal()] = spell;
+                xp[Skill.HITPOINTS.ordinal()] = (melee + spell) / 3;
+                xp[Skill.SLAYER.ordinal()] = t % 60 == 0 ? 646 : 0;
+                xp[Skill.PRAYER.ordinal()] = t % 50 == 0 ? 170 : 0;
+                xp[Skill.DEFENCE.ordinal()] = spell / 2;
+                xp[Skill.ATTACK.ordinal()] = t == 110 ? 752 : 0;
+                h.sample(t * 1000L, xp);
+            }
+            int[] last = new int[Skill.values().length];
+            last[Skill.PRAYER.ordinal()] = 10;
+            h.sample(1810_000, last);
+            History.Snapshot s = h.snapshot(1810_000, 5);
+            panel.updateHistory(s, null);
+            render(panel.getWrappedPanel(), "simple-magic", 242, 402);
+            render(panel.getWrappedPanel(), "simple-magic-full", 242, 482);
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Magic"));
+            assertTrue(named(panel, "Top skill 6").getToolTipText().contains("Strength"));
+            assertTrue(named(panel, "Top skill 7").isVisible());
+            String total = named(panel, "Total chart").getToolTipText();
+            prefs.limit = RollingXpConfig.SkillLimit.THREE;
+            prefs.order = RollingXpConfig.SkillOrder.MOST_XP;
+            panel.reloadPreferences("skillOrder");
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Strength"));
+            assertTrue(named(panel, "Top skill 3").isVisible());
+            assertFalse(named(panel, "Top skill 4").isVisible());
+            prefs.order = RollingXpConfig.SkillOrder.MOST_RECENT;
+            prefs.limit = RollingXpConfig.SkillLimit.FIVE;
+            panel.reloadPreferences("simpleSkills");
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Prayer"));
+            assertTrue(named(panel, "Top skill 5").isVisible());
+            assertFalse(named(panel, "Top skill 6").isVisible());
+            assertEquals(total, named(panel, "Total chart").getToolTipText());
+            RollingXpPanel reopened = new RollingXpPanel(new SkillIconManager(), config);
+            reopened.updateHistory(s, null);
+            assertTrue(named(reopened, "Top skill 1").getToolTipText().contains("Prayer"));
+            assertFalse(named(reopened, "Top skill 6").isVisible());
+        });
+    }
+
+    @Test public void simpleFollowsMagicAfterSwitchAndScrollsToEveryTrainedSkill() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), mock(ConfigManager.class));
+            History h = new History();
+            int[] previous = new int[Skill.values().length];
+            java.util.Arrays.fill(previous, 20);
+            previous[Skill.STRENGTH.ordinal()] = 89_262;
+            previous[Skill.HITPOINTS.ordinal()] = 36_318;
+            previous[Skill.SLAYER.ordinal()] = 19_450;
+            previous[Skill.MAGIC.ordinal()] = 0;
+            h.sample(0, previous);
+            h.disconnect();
+            int[] spell = new int[previous.length];
+            spell[Skill.MAGIC.ordinal()] = 248;
+            spell[Skill.HITPOINTS.ordinal()] = 82;
+            h.sample(360_000, spell);
+            h.sample(365_000, new int[previous.length]);
+            History.Snapshot s = h.snapshot(365_000, 5);
+            panel.updateHistory(s, null);
+            render(panel.getWrappedPanel(), "simple-switch", 242, 478);
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Magic"));
+            assertTrue(named(panel, "Top skill 2").getToolTipText().contains("Hitpoints"));
+            assertTrue(named(panel, "Top skill 3").getToolTipText().contains("Strength"));
+            JButton last = named(panel, "Top skill " + previous.length);
+            assertTrue(allVisible(last, panel));
+            JScrollPane scroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, last);
+            assertTrue(scroll.getVerticalScrollBar().isVisible());
+            assertFalse(scroll.getHorizontalScrollBar().isVisible());
+            scroll.getVerticalScrollBar().setValue(scroll.getVerticalScrollBar().getMaximum());
+            int y = scroll.getViewport().getViewPosition().y;
+            assertTrue(y > 0);
+            panel.updateHistory(s, null);
+            render(panel.getWrappedPanel(), "simple-bottom", 242, 478);
+            assertEquals(y, scroll.getViewport().getViewPosition().y);
+            assertTrue(scroll.getViewport().getViewRect().contains(last.getBounds()));
+        });
+    }
+
     @Test public void simpleRowsShowIndividualRatesEvenWhenOneTimerPauses() throws Exception
     {
         SwingUtilities.invokeAndWait(() ->
@@ -329,10 +440,10 @@ public class PanelTest
             }
             History.Snapshot s = h.snapshot(450_000, 5);
             panel.updateHistory(s, null);
-            render(panel.getWrappedPanel(), "simple-combat", 242, 322);
+            render(panel.getWrappedPanel(), "simple-combat", 242, 362);
             assertFalse(s.running(Skill.RANGED));
-            Skill[] skills = {Skill.STRENGTH, Skill.RANGED, Skill.SLAYER};
-            String[] rates = {"67,328 XP/h", "51,432 XP/h", "86,208 XP/h"};
+            Skill[] skills = {Skill.STRENGTH, Skill.SLAYER, Skill.RANGED, Skill.HITPOINTS};
+            String[] rates = {"67,328 XP/h", "86,208 XP/h", "51,432 XP/h", "33,672 XP/h"};
             for (int i = 0; i < skills.length; i++)
             {
                 JButton row = named(panel, "Top skill " + (i + 1));
@@ -342,7 +453,8 @@ public class PanelTest
                 Graphics2D g = pixels.createGraphics();
                 row.printAll(g);
                 g.dispose();
-                int color = SkillPalette.color(skills[i]).getRGB();
+                int color = s.running(skills[i]) ? SkillPalette.color(skills[i]).getRGB()
+                    : net.runelite.client.ui.ColorScheme.LIGHT_GRAY_COLOR.getRGB();
                 int ink = 0;
                 for (int y = row.getHeight() / 2; y < row.getHeight(); y++)
                 {
@@ -355,7 +467,7 @@ public class PanelTest
             }
             find(panel, JCheckBox.class).stream().filter(b -> "Logged-in time only".equals(b.getText()))
                 .findFirst().orElseThrow().doClick(0);
-            assertTrue(named(panel, "Top skill 2").getToolTipText().contains("4,286 XP/h"));
+            assertTrue(named(panel, "Top skill 3").getToolTipText().contains("4,286 XP/h"));
         });
     }
 
@@ -377,8 +489,9 @@ public class PanelTest
             click(panel, "Select All time");
             assertEquals("All time", named(panel, "All periods").getText());
             assertTrue(named(panel, "Total chart").getToolTipText().contains("692,824 XP"));
-            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Fishing"));
-            render(panel.getWrappedPanel(), "simple-lifetime", 242, 322);
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Mining"));
+            assertTrue(named(panel, "Top skill 2").getToolTipText().contains("Fishing"));
+            render(panel.getWrappedPanel(), "simple-lifetime", 242, 482);
             click(panel, "Details");
             assertEquals("All time", named(panel, "Graph").getText());
             click(panel, "7 days");
@@ -402,11 +515,11 @@ public class PanelTest
             History.Snapshot s = h.snapshot(7200_000, 5, new int[Skill.values().length]);
             s.profile = "test";
             panel.updateHistory(s, null);
-            render(panel.getWrappedPanel(), "simple", 242, 322);
+            render(panel.getWrappedPanel(), "simple", 242, 362);
             SimpleOverview overview = find(panel, SimpleOverview.class).get(0);
             assertTrue(overview.isVisible());
             assertEquals(0, find(panel, PeriodRow.class).stream().filter(r -> allVisible(r, panel)).count());
-            assertEquals(3, find(overview, JButton.class).stream()
+            assertEquals(4, find(overview, JButton.class).stream()
                 .filter(b -> b.getName() != null && b.getName().startsWith("Top skill") && allVisible(b, panel)).count());
             assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Strength"));
             assertTrue(named(panel, "Top skill 2").getToolTipText().contains("Hitpoints"));
@@ -417,17 +530,18 @@ public class PanelTest
                 java.awt.event.MouseEvent.MOUSE_MOVED, 0, 0, 115, 64, 0, false);
             chart.dispatchEvent(hover);
             assertTrue(chart.getToolTipText(hover).contains("XP/h"));
-            render(panel.getWrappedPanel(), "simple-hover", 242, 322);
+            render(panel.getWrappedPanel(), "simple-hover", 242, 362);
             chart.dispatchEvent(new java.awt.event.MouseEvent(chart,
                 java.awt.event.MouseEvent.MOUSE_EXITED, 0, 0, 0, 0, 0, false));
             click(panel, "All periods");
             panel.updateHistory(s, null);
-            render(panel.getWrappedPanel(), "simple-periods", 242, 676);
+            render(panel.getWrappedPanel(), "simple-periods", 242, 716);
             assertEquals(Period.values().length + 1, find(panel, PeriodRow.class).stream().filter(r -> allVisible(r, panel)).count());
             render(panel.getWrappedPanel(), "simple-scroll", 242, 365);
             assertTrue(panel.getWidth() < 242);
             click(panel, "Select 7 days");
-            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Fishing"));
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Strength"));
+            assertTrue(named(panel, "Top skill 4").getToolTipText().contains("Fishing"));
             assertEquals("Last 7 days", named(panel, "All periods").getText());
             render(panel.getWrappedPanel(), "simple-week", 242, 322);
             click(panel, "Details");

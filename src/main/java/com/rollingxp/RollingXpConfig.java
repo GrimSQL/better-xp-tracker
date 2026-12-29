@@ -11,7 +11,7 @@ public interface RollingXpConfig extends Config
     String GROUP = "rollingxp";
 
     @ConfigItem(position = -1, keyName = "detailed", name = "Detailed view",
-        description = "Show the full dashboard instead of Total XP and the top three skills")
+        description = "Show the full dashboard instead of Total XP and the compact skill list")
     default boolean detailed() { return false; }
 
     @ConfigItem(position = 0, keyName = "period", name = "Starting period",
@@ -56,7 +56,7 @@ public interface RollingXpConfig extends Config
     default boolean virtual() { return true; }
 
     @ConfigItem(position = 10, keyName = "showPaused", name = "Show paused skills",
-        description = "Keep paused skills in the list. Pinned skills are always visible")
+        description = "Keep paused skills in Details. Pinned skills are always visible")
     default boolean showPaused() { return true; }
 
     @ConfigItem(position = 11, keyName = "animations", name = "Animate charts",
@@ -66,4 +66,31 @@ public interface RollingXpConfig extends Config
     @ConfigItem(position = 12, keyName = "comparison", name = "Compare on chart",
         description = "Overlay the previous period in the sidebar when enough history exists")
     default boolean comparison() { return false; }
+
+    @ConfigItem(position = 13, keyName = "skillOrder", name = "Skill order",
+        description = "Active first ranks active skills by XP in the last minute. Pins stay first in Details.")
+    default SkillOrder skillOrder() { return SkillOrder.ACTIVE_FIRST; }
+
+    @ConfigItem(position = 14, keyName = "simpleSkills", name = "Skills in Simple",
+        description = "Show all skills with XP in the selected period, or limit the list to three or five")
+    default SkillLimit simpleSkills() { return SkillLimit.ALL; }
+
+    enum SkillOrder
+    {
+        ACTIVE_FIRST("Active first"), MOST_XP("Most XP"), MOST_RECENT("Most recent");
+
+        private final String label;
+        SkillOrder(String label) { this.label = label; }
+        @Override public String toString() { return label; }
+    }
+
+    enum SkillLimit
+    {
+        ALL("All", Integer.MAX_VALUE), THREE("3", 3), FIVE("5", 5);
+
+        private final String label;
+        final int count;
+        SkillLimit(String label, int count) { this.label = label; this.count = count; }
+        @Override public String toString() { return label; }
+    }
 }

@@ -216,6 +216,31 @@ final class Archive
             return firstSeen;
         }
 
+        // After individual drops expire, use the first bucket that reached the final sum.
+        long lastGainBucket(Skill skill)
+        {
+            int column = index(skill);
+            if (current == null || current.sums[column] == 0)
+            {
+                return Long.MIN_VALUE;
+            }
+            int low = 0;
+            int high = closed.length;
+            while (low < high)
+            {
+                int mid = (low + high) >>> 1;
+                if (closed[mid].sums[column] < current.sums[column])
+                {
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid;
+                }
+            }
+            return low < closed.length ? closed[low].start : current.start;
+        }
+
         Record best(Skill skill, Period period)
         {
             for (int i = 0; i < WINDOWS.length; i++)

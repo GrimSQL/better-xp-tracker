@@ -4,10 +4,13 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
+import java.awt.Dimension;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Path2D;
@@ -22,6 +25,7 @@ import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import net.runelite.api.Skill;
 import net.runelite.client.ui.ColorScheme;
@@ -30,7 +34,7 @@ import static com.rollingxp.RollingXpPanel.button;
 import static com.rollingxp.RollingXpPanel.line;
 import static com.rollingxp.RollingXpPanel.stack;
 
-/** Only Total and the largest contributors. The detailed panel owns pins, goals and filters. */
+/** Total and the skills trained in the selected window. */
 final class SimpleOverview extends JPanel
 {
     private final JPanel periods = stack();
@@ -44,7 +48,18 @@ final class SimpleOverview extends JPanel
         }
     };
     private final Graph graph = new Graph();
-    private final Contributor[] top = new Contributor[3];
+    private static final int ROW_HEIGHT = 40;
+    private static final int HEADER_HEIGHT = 26;
+    private static final int GRAPH_HEIGHT = 116;
+    private static final int FOOTER_HEIGHT = 36;
+    private static final int UNDO_HEIGHT = 24;
+    private final Contributor[] top = new Contributor[Skill.values().length];
+    private final JPanel skills = stack();
+    private final JScrollPane scroll = new JScrollPane(skills, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+        JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+    private int visibleRows;
+    private Period shownPeriod;
+    private RollingXpConfig.SkillOrder shownOrder;
     private final SkillResetMenu.Handler reset;
     private final JButton undo = button("Undo reset", "Restore the full rolling periods for this skill");
     private Skill recent;
@@ -75,7 +90,7 @@ final class SimpleOverview extends JPanel
             refresh.run();
         });
         header.add(period, BorderLayout.EAST);
-        line(this, header, 26);
+        line(this, header, HEADER_HEIGHT);
 
         periods.setVisible(false);
         PeriodRow columns = new PeriodRow(null);
@@ -100,14 +115,21 @@ final class SimpleOverview extends JPanel
         }
         add(periods);
         graph.addActionListener(e -> analyze.accept(null));
-        line(this, graph, 116);
+        line(this, graph, GRAPH_HEIGHT);
+        scroll.setBorder(null);
+        scroll.setAlignmentX(LEFT_ALIGNMENT);
+        scroll.getViewport().setBackground(ColorScheme.DARK_GRAY_COLOR);
+        scroll.getVerticalScrollBar().setUnitIncrement(ROW_HEIGHT);
+        scroll.getAccessibleContext().setAccessibleName("Trained skills");
+        add(scroll);
         for (int i = 0; i < top.length; i++)
         {
             Contributor row = new Contributor(icons);
             row.setName("Top skill " + (i + 1));
             row.addActionListener(e -> analyze.accept(row.skill));
             top[i] = row;
-            line(this, row, 40);
+            line(skills, row, ROW_HEIGHT);
+            row.setPreferredSize(new Dimension(0, ROW_HEIGHT));
         }
         undo.setVisible(false);
         undo.addActionListener(e ->
@@ -117,14 +139,14 @@ final class SimpleOverview extends JPanel
                 reset.change(profile, recent, true);
             }
         });
-        line(this, undo, 24);
+        line(this, undo, UNDO_HEIGHT);
         JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
         footer.setBorder(BorderFactory.createEmptyBorder(9, 0, 0, 0));
         JButton more = button("Details", "Show all skills, periods, goals, timers and records");
         more.addActionListener(e -> details.run());
         footer.add(more);
-        line(this, footer, 36);
+        line(this, footer, FOOTER_HEIGHT);
     }
 
     void closePeriods()
@@ -132,8 +154,27 @@ final class SimpleOverview extends JPanel
         periods.setVisible(false);
     }
 
-    void update(History.Snapshot data, Period selected, boolean online, boolean idle, boolean colors)
+    void fitList(int height)
     {
+        // When the period table is open, let RuneLite scroll the whole panel with one scrollbar.
+        int available = height - HEADER_HEIGHT - GRAPH_HEIGHT - FOOTER_HEIGHT - (undo.isVisible() ? UNDO_HEIGHT : 0);
+        int rows = periods.isVisible() || height <= 0 ? visibleRows
+            : Math.min(visibleRows, Math.max(1, available / ROW_HEIGHT));
+        int pixels = rows * ROW_HEIGHT;
+        if (!scroll.isPreferredSizeSet() || scroll.getPreferredSize().height != pixels)
+        {
+            scroll.setPreferredSize(new Dimension(200, pixels));
+            scroll.setMinimumSize(new Dimension(0, pixels));
+            scroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, pixels));
+            revalidate();
+        }
+        scroll.setWheelScrollingEnabled(rows < visibleRows);
+        scroll.setVisible(rows > 0);
+    }
+
+    void update(History.Snapshot data, Period selected, boolean online, boolean idle, RollingXpConfig prefs)
+    {
+        boolean colors = prefs.colors();
         period.setText(selected == Period.HOUR ? "Last hour" : selected.title());
         if (periods.isVisible())
         {
@@ -141,13 +182,29 @@ final class SimpleOverview extends JPanel
         }
         graph.update(data, selected, online, idle, colors);
         Skill[] sorted = Skill.values();
-        Arrays.sort(sorted, Comparator.comparingLong((Skill s) -> data.gained(selected, s)).reversed());
+        RollingXpConfig.SkillOrder order = prefs.skillOrder();
+        Arrays.sort(sorted, Comparator.comparing((Skill s) -> data.gained(selected, s) == 0)
+            .thenComparing(data.skillOrder(selected, order)));
+        int limit = prefs.simpleSkills().count;
+        visibleRows = 0;
         for (int i = 0; i < top.length; i++)
         {
+            if (i >= limit || data.gained(selected, sorted[i]) == 0)
+            {
+                top[i].setVisible(false);
+                continue;
+            }
+            visibleRows++;
             top[i].update(data, selected, sorted[i], online, idle, colors);
             SkillResetMenu.bind(top[i], data, sorted[i], selected == Period.ALL_TIME ? null : reset);
         }
-        // A reset may drop the skill out of the top three immediately.
+        if (shownPeriod != selected || shownOrder != order || !java.util.Objects.equals(profile, data.profile()))
+        {
+            scroll.getVerticalScrollBar().setValue(0);
+        }
+        shownPeriod = selected;
+        shownOrder = order;
+        // A reset may remove a skill from the list immediately.
         profile = data.profile();
         recent = null;
         long latest = data.now - 15_000;
@@ -202,23 +259,28 @@ final class SimpleOverview extends JPanel
         private long xp;
         private String gainText;
         private String rateText;
+        private boolean active;
         private double share;
         private Color accent;
 
         Contributor(Map<Skill, Icon> icons)
         {
             this.icons = icons;
+            addFocusListener(new FocusAdapter()
+            {
+                @Override public void focusGained(FocusEvent e)
+                {
+                    scrollRectToVisible(new java.awt.Rectangle(0, 0, getWidth(), getHeight()));
+                }
+            });
         }
 
         void update(History.Snapshot data, Period period, Skill skill, boolean online, boolean idle, boolean colors)
         {
             this.skill = skill;
             xp = data.gained(period, skill);
-            setVisible(xp > 0);
-            if (xp == 0)
-            {
-                return;
-            }
+            setVisible(true);
+            active = data.running(skill);
             share = (double) xp / data.gained(period, null);
             accent = SkillPalette.color(skill, !colors);
             String summary = skill.getName() + "   " + AnalysisChart.number(xp) + " XP   " + SkillRow.percent(share);
@@ -227,10 +289,11 @@ final class SimpleOverview extends JPanel
             gainText = "+" + SkillRow.compact(xp) + " XP";
             rateText = (timed ? SkillRow.compact(hourly) : "-") + " XP/h";
             String rate = timed ? AnalysisChart.number(hourly) + " XP/h" : "Waiting for timer";
-            setToolTipText("<html>" + summary + "<br>" + rate
+            String state = active ? "Active" : idle ? "Paused" : "Inactive";
+            setToolTipText("<html>" + summary + "<br>" + rate + "   " + state
                 + (data.resetIn(period, skill) ? "<br>Since reset at " + AnalysisChart.time(data.resetAt(skill), "d MMM HH:mm:ss") : "")
                 + (period == Period.ALL_TIME ? "<br>Click for all recorded XP" : "<br>Click for chart, right-click to reset") + "</html>");
-            getAccessibleContext().setAccessibleName(summary + ", " + rate + ", open chart");
+            getAccessibleContext().setAccessibleName(summary + ", " + rate + ", " + state + ", open chart");
         }
 
         @Override protected void paintComponent(Graphics g)
@@ -240,7 +303,7 @@ final class SimpleOverview extends JPanel
             Icon icon = icons.get(skill);
             icon.paintIcon(this, g, 17 - icon.getIconWidth() / 2, 19 - icon.getIconHeight() / 2);
             g.setFont(FontManager.getRunescapeFont());
-            g.setColor(Color.WHITE);
+            g.setColor(active ? Color.WHITE : ColorScheme.LIGHT_GRAY_COLOR);
             g.drawString(skill.getName(), 34, 19);
             right(g, gainText, 16);
             // Reserve the same space for rates on every row so shares stay comparable.
@@ -249,6 +312,10 @@ final class SimpleOverview extends JPanel
             g.fillRect(34, 26, length, 2);
             g.setColor(accent);
             g.fillRect(34, 26, Math.max(1, (int) Math.round(length * share)), 2);
+            if (!active)
+            {
+                g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
+            }
             right(g, rateText, 32);
         }
     }

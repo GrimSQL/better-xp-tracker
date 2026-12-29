@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -105,9 +106,26 @@ final class History
         resets.values().removeIf(t -> t <= now - RESET_RETENTION);
         Snapshot result = new Snapshot(currentXp, archive.snapshot(), now, resets);
         result.pauseMinutes = pauseMinutes;
-        for (Series series : gains.values())
+        for (Map.Entry<Skill, Series> entry : gains.entrySet())
         {
+            Series series = entry.getValue();
             series.indexTime(pauseMinutes * 60_000L);
+            int column = index(entry.getKey());
+            int to = series.through(now);
+            if (to == 0)
+            {
+                result.lastGain[column] = result.archive.lastGainBucket(entry.getKey());
+                continue;
+            }
+            Gain last = series.entries.get(to - 1);
+            long reset = cutoff(entry.getKey());
+            result.lastGain[column] = last.time;
+            result.running[column] = last.time > reset && last.session == active && now - last.time < series.timeout;
+            if (result.running[column])
+            {
+                long from = Math.max(reset, Math.max(now - 60_000, active.start - 1));
+                result.recentXp[column] = series.total(to) - series.total(series.through(from));
+            }
         }
         result.since = result.firstSeen();
         for (Period period : Period.values())
@@ -135,11 +153,6 @@ final class History
                 long reset = cutoff(entry.getKey());
                 int from = series.through(Math.max(start, reset));
                 int to = series.through(now);
-                if (to > 0)
-                {
-                    Gain last = series.entries.get(to - 1);
-                    result.running[skill] = last.time > reset && last.session == active && now - last.time < series.timeout;
-                }
                 if (entry.getKey() != TOTAL && to - from >= 5 && series.consistent(from, to))
                 {
                     result.actionCounts[period.ordinal()][skill] = to - from;
@@ -440,6 +453,8 @@ final class History
         private final int[][] actionCounts = new int[Period.values().length][SKILLS + 1];
         private final int[] currentXp;
         private final boolean[] running = new boolean[SKILLS + 1];
+        private final long[] lastGain = new long[SKILLS + 1];
+        private final long[] recentXp = new long[SKILLS + 1];
         private final Archive.Snapshot archive;
         private final EnumMap<Skill, Long> resets;
         private final long dayStart;
@@ -495,6 +510,22 @@ final class History
         boolean running(Skill skill)
         {
             return running[index(skill)];
+        }
+
+        Comparator<Skill> skillOrder(Period period, RollingXpConfig.SkillOrder order)
+        {
+            Comparator<Skill> gains = Comparator.comparingLong((Skill s) -> gained(period, s)).reversed();
+            if (order == RollingXpConfig.SkillOrder.MOST_RECENT)
+            {
+                return Comparator.comparingLong((Skill s) -> lastGain[index(s)]).reversed().thenComparing(gains);
+            }
+            if (order == RollingXpConfig.SkillOrder.MOST_XP)
+            {
+                return gains;
+            }
+            return Comparator.comparing((Skill s) -> !running(s))
+                .thenComparing(Comparator.comparingLong((Skill s) -> recentXp[index(s)]).reversed())
+                .thenComparing(gains);
         }
 
         long duration(Period period, Skill skill, boolean loggedIn, boolean autoPause)

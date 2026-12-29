@@ -118,7 +118,7 @@ final class RollingXpPanel extends PluginPanel
         JButton records = button("Records", "Open personal records and long-term history");
         analyze.addActionListener(e -> openAnalysis(false, focus()));
         records.addActionListener(e -> openAnalysis(true, focus()));
-        JButton back = button("Simple", "Return to Total XP and the three largest gains");
+        JButton back = button("Simple", "Return to Total XP and the compact skill list");
         back.addActionListener(e -> changeView(false));
         tools.add(back);
         tools.add(analyze);
@@ -148,6 +148,7 @@ final class RollingXpPanel extends PluginPanel
             showChart();
         }, s -> openAnalysis(false, s), () -> changeView(true), this::refresh, this::changeReset);
         add(simple);
+        getScrollPane().getViewport().addChangeListener(e -> fitSkillList());
         skill.addItem("Total");
         Arrays.stream(Skill.values())
             .sorted(Comparator.comparing(Skill::getName)).forEach(s ->
@@ -469,6 +470,12 @@ final class RollingXpPanel extends PluginPanel
         refresh();
     }
 
+    private void fitSkillList()
+    {
+        int height = getScrollPane().getViewport().getExtentSize().height;
+        simple.fitList(height - getInsets().top - getInsets().bottom - (status.isVisible() ? 19 : 0));
+    }
+
     private void refresh()
     {
         content.setVisible(snapshot != null && detailed);
@@ -498,7 +505,8 @@ final class RollingXpPanel extends PluginPanel
                 + "Back up the affected file before restoring it, then restart the plugin.</html>");
         if (!detailed)
         {
-            simple.update(snapshot, selected, playing, idle, prefs.colors());
+            simple.update(snapshot, selected, playing, idle, prefs);
+            fitSkillList();
             return;
         }
         Skill focus = focus();
@@ -532,7 +540,7 @@ final class RollingXpPanel extends PluginPanel
         detail.setText("Skills  /  " + selected.title());
         Skill[] sorted = skills.keySet().toArray(new Skill[0]);
         Arrays.sort(sorted, Comparator.comparing((Skill s) -> !pinned.contains(s))
-            .thenComparing(Comparator.comparingLong((Skill s) -> snapshot.gained(selected, s)).reversed()));
+            .thenComparing(snapshot.skillOrder(selected, prefs.skillOrder())));
         int count = 0;
         for (Skill s : sorted)
         {

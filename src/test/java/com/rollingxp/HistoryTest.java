@@ -255,6 +255,24 @@ public class HistoryTest
         }
     }
 
+    @Test public void rankingHonorsTimeoutAndKeepsOldAllTimeSkillsInRecencyOrder()
+    {
+        History h = new History();
+        h.sample(0, xp(9000, 0));
+        idle(h, 0, 120_000);
+        h.sample(120_000, xp(0, 5));
+        History.Snapshot shortPause = h.snapshot(120_000, 1);
+        History.Snapshot longPause = h.snapshot(120_000, 5);
+        assertFalse(shortPause.running(MINING));
+        assertTrue(longPause.running(MINING));
+        assertTrue(longPause.skillOrder(HOUR, RollingXpConfig.SkillOrder.ACTIVE_FIRST).compare(SMITHING, MINING) < 0);
+        h.sample(HOUR.millis, xp(0, 10));
+        h.prune(2 * MONTH.millis);
+        History.Snapshot old = h.snapshot(2 * MONTH.millis, 5);
+        assertTrue(old.skillOrder(ALL_TIME, RollingXpConfig.SkillOrder.MOST_RECENT).compare(SMITHING, MINING) < 0);
+        assertTrue(old.skillOrder(ALL_TIME, RollingXpConfig.SkillOrder.ACTIVE_FIRST).compare(MINING, SMITHING) < 0);
+    }
+
     @Test public void exactRollingBoundaries()
     {
         for (Period p : Period.values())

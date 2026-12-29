@@ -8,7 +8,11 @@ The previews show simulated training in RuneLite's native look and feel.
 
 ## Using the sidebar
 
-Open the gold stopwatch in the RuneLite sidebar. **Simple** shows XP gained and XP/h for Total and the three skills with the largest gains in the last hour. Each skill's hourly rate appears beneath its XP gain and uses its own timer. The thin line beneath a skill shows its share of total XP. Hover for exact values. Click the graph or a skill to open its analysis window.
+Open the gold stopwatch in the RuneLite sidebar. **Simple** shows Total and every skill that earned XP in the selected period. Scroll through a long list below the chart. Each skill shows its XP gain and its own hourly rate. The thin line beneath a skill shows its share of total XP. Hover for exact values or click a skill to open its chart.
+
+**Active first** puts skills trained in the current session within the configured inactivity timeout at the top. Among active skills, XP earned in the last minute determines the order. Ties and inactive skills are ranked by XP in the selected period. The displayed numbers always cover the selected period. Inactive rows are dimmed.
+
+In the Better XP Tracker settings, **Skill order** also offers **Most XP** and **Most recent**. Older archived drops are ordered at 15-minute precision. Pins stay at the top of Details. **Skills in Simple** defaults to **All** and can be limited to **3** or **5**.
 
 Click **Last hour** to compare all twelve periods. Choose a row to update the graph and ranking. Click **Details** for the full tracker and **Simple** to return. Switching views keeps the selected period. RuneLite remembers the view you last chose.
 
@@ -18,7 +22,7 @@ Click **Last hour** to compare all twelve periods. Choose a row to update the gr
 
 Right-click a skill in **Simple**, **Details** or the analysis window and choose **Reset** when you switch training methods. XP gained, XP/h and estimated actions for that skill start over across all eleven rolling periods. All time always includes the full history. Each period still rolls forward as usual. The reset is saved for this character. Total XP, the full XP distribution, other skills, goals, history and records stay intact.
 
-Right-click the skill and choose **Undo reset** to show the full periods again, including XP earned since the reset. If the skill drops out of the top three, **Simple** offers an undo button for 15 seconds. You can also find the skill in **Details** or the analysis window.
+Right-click the skill and choose **Undo reset** to show the full periods again, including XP earned since the reset. **Simple** offers an undo button for 15 seconds even if the skill disappears from the list. You can also find the skill in **Details** or the analysis window.
 
 ## Detailed view
 
