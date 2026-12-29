@@ -45,10 +45,15 @@ final class SimpleOverview extends JPanel
     };
     private final Graph graph = new Graph();
     private final Contributor[] top = new Contributor[3];
+    private final SkillResetMenu.Handler reset;
+    private final JButton undo = button("Undo reset", "Restore the full rolling periods for this skill");
+    private Skill recent;
+    private String profile;
 
     SimpleOverview(Icon icon, Map<Skill, Icon> icons, Consumer<Period> select, Consumer<Skill> analyze,
-        Runnable details, Runnable refresh)
+        Runnable details, Runnable refresh, SkillResetMenu.Handler reset)
     {
+        this.reset = reset;
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setAlignmentX(LEFT_ALIGNMENT);
         setOpaque(false);
@@ -104,6 +109,15 @@ final class SimpleOverview extends JPanel
             top[i] = row;
             line(this, row, 36);
         }
+        undo.setVisible(false);
+        undo.addActionListener(e ->
+        {
+            if (recent != null)
+            {
+                reset.change(profile, recent, true);
+            }
+        });
+        line(this, undo, 24);
         JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
         footer.setBorder(BorderFactory.createEmptyBorder(9, 0, 0, 0));
@@ -131,6 +145,24 @@ final class SimpleOverview extends JPanel
         for (int i = 0; i < top.length; i++)
         {
             top[i].update(data, selected, sorted[i], online, idle, colors);
+            SkillResetMenu.bind(top[i], data, sorted[i], reset);
+        }
+        // A reset may drop the skill out of the top three immediately.
+        profile = data.profile();
+        recent = null;
+        long latest = data.now - 15_000;
+        for (Skill skill : sorted)
+        {
+            if (data.resetAt(skill) > latest)
+            {
+                recent = skill;
+                latest = data.resetAt(skill);
+            }
+        }
+        undo.setVisible(recent != null && profile != null);
+        if (recent != null)
+        {
+            undo.setText("Undo " + recent.getName() + " reset");
         }
         revalidate();
         repaint();
@@ -190,7 +222,9 @@ final class SimpleOverview extends JPanel
             String summary = skill.getName() + "   " + AnalysisChart.number(xp) + " XP   " + SkillRow.percent(share);
             String rate = data.duration(period, skill, online, idle) == 0 ? "Waiting for timer"
                 : AnalysisChart.number(data.rate(period, skill, online, idle)) + " XP/h";
-            setToolTipText("<html>" + summary + "<br>" + rate + "<br>Open skill chart</html>");
+            setToolTipText("<html>" + summary + "<br>" + rate
+                + (data.resetIn(period, skill) ? "<br>Since reset at " + AnalysisChart.time(data.resetAt(skill), "d MMM HH:mm:ss") : "")
+                + "<br>Click for chart, right-click to reset</html>");
             getAccessibleContext().setAccessibleName(summary + ", " + rate + ", open chart");
         }
 

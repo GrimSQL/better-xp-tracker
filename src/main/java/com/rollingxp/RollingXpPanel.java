@@ -94,6 +94,7 @@ final class RollingXpPanel extends PluginPanel
     private final JPanel breakdown = new JPanel();
     private Period selected = Period.HOUR;
     private History.Snapshot snapshot;
+    private SkillResetMenu.Handler resetHandler;
     private String warning;
 
     RollingXpPanel(SkillIconManager icons, ConfigManager config)
@@ -145,7 +146,7 @@ final class RollingXpPanel extends PluginPanel
         {
             selected = p;
             showChart();
-        }, s -> openAnalysis(false, s), () -> changeView(true), this::refresh);
+        }, s -> openAnalysis(false, s), () -> changeView(true), this::refresh, this::changeReset);
         add(simple);
         skill.addItem("Total");
         Arrays.stream(Skill.values())
@@ -539,7 +540,7 @@ final class RollingXpPanel extends PluginPanel
             SkillRow row = skills.get(s);
             JPanel group = groups.get(s);
             Goal.Progress goal = goals.progress(s);
-            boolean visible = pinned.contains(s) || s == focus || goal != null
+            boolean visible = pinned.contains(s) || s == focus || goal != null || snapshot.resetIn(selected, s)
                 || snapshot.gained(selected, s) > 0 && (!idle || prefs.showPaused() || snapshot.running(s));
             group.setVisible(visible);
             if (!visible)
@@ -556,6 +557,7 @@ final class RollingXpPanel extends PluginPanel
             row.setShowTrends(trends);
             row.setVirtualLevels(prefs.virtual());
             row.update(snapshot, selected, focus, playing, idle, pinned.contains(s), open, prefs.bars(), !prefs.colors(), goal);
+            SkillResetMenu.bind(row, snapshot, s, this::changeReset);
             if (open)
             {
                 SkillDetails extra = details.computeIfAbsent(s, k ->
@@ -608,6 +610,19 @@ final class RollingXpPanel extends PluginPanel
         return snapshot == null ? null : snapshot.profile();
     }
 
+    void setResetHandler(SkillResetMenu.Handler handler)
+    {
+        resetHandler = handler;
+    }
+
+    private void changeReset(String profile, Skill skill, boolean undo)
+    {
+        if (resetHandler != null && profile.equals(profile()) && profile.equals(config.getRSProfileKey()))
+        {
+            resetHandler.change(profile, skill, undo);
+        }
+    }
+
     void setQuery(AnalysisQuery query)
     {
         this.query = query;
@@ -637,6 +652,7 @@ final class RollingXpPanel extends PluginPanel
             frame.setMinimumSize(new Dimension(780, 530));
             frame.setIconImage(ImageUtil.loadImageResource(getClass(), "icon.png"));
             analysis = new AnalysisPanel(icons, query);
+            analysis.setResetHandler(this::changeReset);
             frame.setContentPane(analysis);
             frame.pack();
             frame.setLocationRelativeTo(this);

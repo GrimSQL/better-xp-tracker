@@ -260,6 +260,57 @@ public class PanelTest
         });
     }
 
+    @Test public void resetMenuTargetsTheOriginalSkillAndSupportsBothUndoPaths() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            ConfigManager config = mock(ConfigManager.class);
+            when(config.getRSProfileKey()).thenReturn("test");
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
+            History h = demo();
+            Runnable refresh = () ->
+            {
+                History.Snapshot s = h.snapshot(7200_000, 5);
+                s.profile = "test";
+                panel.updateHistory(s, null);
+            };
+            panel.setResetHandler((profile, skill, undo) ->
+            {
+                assertEquals("test", profile);
+                assertEquals(Skill.STRENGTH, skill);
+                h.reset(skill, 7200_000, undo);
+                refresh.run();
+            });
+            refresh.run();
+            JPopupMenu menu = named(panel, "Top skill 1").getComponentPopupMenu();
+            JMenuItem reset = (JMenuItem) menu.getComponent(0);
+            assertEquals("Reset Strength", reset.getText());
+            click(panel, "All periods");
+            click(panel, "Select 7 days");
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Fishing"));
+            reset.doClick(0);
+            assertEquals(0, h.snapshot(7200_000, 5).gained(Period.WEEK, Skill.STRENGTH));
+            assertTrue(allVisible(named(panel, "Undo reset"), panel));
+            render(panel.getWrappedPanel(), "reset-simple", 242, 340);
+            click(panel, "Undo reset");
+            assertFalse(named(panel, "Undo reset").isVisible());
+            click(panel, "Details");
+            JButton row = named(panel, "Strength");
+            ((JMenuItem) row.getComponentPopupMenu().getComponent(0)).doClick(0);
+            assertTrue(allVisible(row, panel));
+            assertTrue(row.getToolTipText().contains("0 XP gained"));
+            JPopupMenu actions = row.getComponentPopupMenu();
+            assertSame(actions, named(panel, "Pin Strength").getComponentPopupMenu());
+            render(actions, "reset-menu", actions.getPreferredSize().width, actions.getPreferredSize().height);
+            ((JMenuItem) actions.getComponent(1)).doClick(0);
+            assertEquals(1, row.getComponentPopupMenu().getComponentCount());
+            when(config.getRSProfileKey()).thenReturn("other");
+            reset.doClick(0);
+            assertTrue(h.snapshot(7200_000, 5).gained(Period.WEEK, Skill.STRENGTH) > 0);
+        });
+    }
+
     @Test public void simpleOverviewKeepsTotalsAndOpensAllPeriods() throws Exception
     {
         SwingUtilities.invokeAndWait(() ->
@@ -434,7 +485,7 @@ public class PanelTest
         named(panel, name).doClick(0);
     }
 
-    private static JButton named(RollingXpPanel panel, String name)
+    static JButton named(RollingXpPanel panel, String name)
     {
         return find(panel, JButton.class).stream().filter(b -> name.equals(b.getName())).findFirst().orElseThrow();
     }

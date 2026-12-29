@@ -39,6 +39,7 @@ final class AnalysisPanel extends JPanel
     private static final int DISTRIBUTION = 2;
     private final JTabbedPane tabs = new JTabbedPane();
     private final AnalysisQuery query;
+    private SkillResetMenu.Handler resetHandler;
     private final JComboBox<String> period = new JComboBox<>();
     private final JComboBox<String> metric = new JComboBox<>(new String[]{"XP/h", "Cumulative XP", "XP distribution"});
     private final JCheckBox compare = new JCheckBox("Compare previous");
@@ -147,6 +148,11 @@ final class AnalysisPanel extends JPanel
         return page;
     }
 
+    void setResetHandler(SkillResetMenu.Handler handler)
+    {
+        resetHandler = handler;
+    }
+
     private void addSkill(SkillIconManager icons, Skill skill)
     {
         JPanel row = new JPanel(new BorderLayout());
@@ -156,7 +162,7 @@ final class AnalysisPanel extends JPanel
         row.setPreferredSize(new Dimension(0, 29));
         JCheckBox toggle = new JCheckBox();
         toggle.setOpaque(false);
-        toggle.setToolTipText("Toggle " + name(skill) + " on the chart");
+        toggle.setToolTipText("Toggle " + name(skill) + " on the chart" + (skill == null ? "" : ". Right-click to reset."));
         toggle.getAccessibleContext().setAccessibleName(name(skill));
         toggle.addActionListener(e ->
         {
@@ -179,10 +185,19 @@ final class AnalysisPanel extends JPanel
         text.setToolTipText(toggle.getToolTipText());
         text.addMouseListener(new java.awt.event.MouseAdapter()
         {
-            @Override public void mouseClicked(java.awt.event.MouseEvent e) { toggle.doClick(0); }
+            @Override public void mouseClicked(java.awt.event.MouseEvent e)
+            {
+                if (javax.swing.SwingUtilities.isLeftMouseButton(e))
+                {
+                    toggle.doClick(0);
+                }
+            }
         });
         row.add(text);
         JLabel xp = label("");
+        toggle.setInheritsPopupMenu(true);
+        text.setInheritsPopupMenu(true);
+        xp.setInheritsPopupMenu(true);
         xp.setHorizontalAlignment(SwingConstants.RIGHT);
         row.add(xp, BorderLayout.EAST);
         amounts.put(skill, xp);
@@ -222,7 +237,8 @@ final class AnalysisPanel extends JPanel
     void updateHistory(History.Snapshot data, boolean online, boolean pause)
     {
         boolean changed = this.online != online || this.pause != pause
-            || (this.data != null && data != null && this.data.pauseMinutes() != data.pauseMinutes());
+            || (this.data != null && data != null && (this.data.pauseMinutes() != data.pauseMinutes()
+                || !this.data.sameResets(data)));
         this.data = data;
         this.online = online;
         this.pause = pause;
@@ -343,6 +359,7 @@ final class AnalysisPanel extends JPanel
             Skill skill = order.get(i);
             JCheckBox toggle = toggles.get(skill);
             JComponent row = (JComponent) toggle.getParent();
+            SkillResetMenu.bind(row, data, skill, resetHandler);
             if (choices.getComponent(i) != row)
             {
                 choices.setComponentZOrder(row, i);
@@ -365,7 +382,7 @@ final class AnalysisPanel extends JPanel
         for (Skill s : selected)
         {
             focus = s;
-            if (previous != null)
+            if (previous != null && data.resetAt(s) <= previous.start)
             {
                 series.add(line(s, previous, rates, true));
             }
@@ -373,11 +390,15 @@ final class AnalysisPanel extends JPanel
         }
         range.setText(dates);
         summary.setForeground(color(focus));
-        summary.setText(name(focus) + "    " + stats(current, focus));
-        detail.setText(missing ? "Not enough history for the previous period"
+        long reset = data.resetAt(focus);
+        summary.setText(name(focus) + "    " + stats(current, focus)
+            + (reset > current.start ? "    Reset " + time(reset, "d MMM HH:mm:ss") : ""));
+        boolean rebased = previous != null && reset > previous.start;
+        detail.setText(rebased ? "Comparison needs two full periods since the reset."
+            : missing ? "Not enough history for the previous period"
             : previous == null ? "Drag across the chart to measure a shorter span. Reset returns to live data."
             : "Previous    " + stats(previous, focus));
-        detail.setToolTipText(previous == null ? null : time(previous.start, pattern) + " - " + time(previous.end, pattern));
+        detail.setToolTipText(previous == null || rebased ? null : time(previous.start, pattern) + " - " + time(previous.end, pattern));
         long interval = (current.end - current.start) / current.bins;
         String step = interval < 1000 || interval % 1000 == 0 ? duration(interval)
             : String.format(java.util.Locale.US, "%.2fs", interval / 1000.0);
@@ -421,7 +442,8 @@ final class AnalysisPanel extends JPanel
         for (int i = 0; i < values.length; i++)
         {
             long right = result.start + (result.end - result.start) * (i + 1) / values.length;
-            values[i] = right < data.since ? -1 : rates ? result.rate(skill, i) : result.cumulative(skill, i);
+            values[i] = right < data.since || right <= data.resetAt(skill) ? -1
+                : rates ? result.rate(skill, i) : result.cumulative(skill, i);
         }
         return new AnalysisChart.Line((old ? "Prev. " : "") + name(skill), color(skill), values,
             old, rates && !old ? result.rate(skill) : -1);

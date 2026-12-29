@@ -47,7 +47,7 @@ final class AnalysisDistribution extends JPanel
 
     void showData(String dates, AnalysisQuery.Result now, AnalysisQuery.Result old, boolean colors)
     {
-        showData(dates, now::gained, old == null ? null : old::gained, colors);
+        showData(dates, now::fullXp, old == null ? null : old::fullXp, colors);
     }
 
     void showData(String dates, ToLongFunction<Skill> gains, ToLongFunction<Skill> before, boolean colors)

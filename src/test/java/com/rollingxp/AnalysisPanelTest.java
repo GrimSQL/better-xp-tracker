@@ -16,6 +16,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JTabbedPane;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Skill;
@@ -141,6 +142,51 @@ public class AnalysisPanelTest
             panel.updateHistory(null, true, true);
             replies.get(replies.size() - 1).run();
             assertNull(find(panel, JLabel.class, l -> l.getText() != null && l.getText().startsWith("Last 3 days")));
+        });
+    }
+
+    @Test
+    public void resetAndUndoRefreshZoomWithoutChangingSkillSelection() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            History h = demo();
+            List<AnalysisQuery.Result> calls = new ArrayList<>();
+            AnalysisPanel panel = new AnalysisPanel(new SkillIconManager(), (a, b, n, online, pause, done) ->
+            {
+                AnalysisQuery.Result result = h.query(a, b, n, online, pause);
+                calls.add(result);
+                done.accept(result);
+            });
+            Runnable refresh = () ->
+            {
+                History.Snapshot s = h.snapshot(NOW, 5);
+                s.profile = "test";
+                panel.updateHistory(s, true, true);
+            };
+            panel.setResetHandler((profile, skill, undo) ->
+            {
+                h.reset(skill, NOW, undo);
+                refresh.run();
+            });
+            panel.select(Period.HOUR, Skill.STRENGTH);
+            refresh.run();
+            find(panel, JButton.class, b -> "Zoom in".equals(b.getText())).doClick(0);
+            JLabel name = find(panel, JLabel.class, l -> "Strength".equals(l.getText()));
+            JCheckBox toggle = find(panel, JCheckBox.class, c -> "Strength".equals(c.getAccessibleContext().getAccessibleName()));
+            assertNull(find(panel, JLabel.class, l -> "Total".equals(l.getText())).getComponentPopupMenu());
+            AnalysisQuery.Result before = calls.get(calls.size() - 1);
+            assertTrue(before.gained(Skill.STRENGTH) > 0);
+            ((JMenuItem) name.getComponentPopupMenu().getComponent(0)).doClick(0);
+            AnalysisQuery.Result after = calls.get(calls.size() - 1);
+            assertEquals(before.start, after.start);
+            assertEquals(before.end, after.end);
+            assertEquals(0, after.gained(Skill.STRENGTH));
+            assertEquals(before.gained(Skill.STRENGTH), after.fullXp(Skill.STRENGTH));
+            assertTrue(toggle.isSelected());
+            ((JMenuItem) toggle.getComponentPopupMenu().getComponent(1)).doClick(0);
+            assertEquals(before.gained(Skill.STRENGTH), calls.get(calls.size() - 1).gained(Skill.STRENGTH));
         });
     }
 

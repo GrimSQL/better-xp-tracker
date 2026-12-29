@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
+import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -109,6 +110,17 @@ public class PluginTest
             bus.post(new GameTick());
             bus.post(new GameTick());
         }
+        SwingUtilities.invokeAndWait(() ->
+        {
+            JMenuItem reset = (JMenuItem) PanelTest.named(panel, "Top skill 1").getComponentPopupMenu().getComponent(0);
+            assertEquals("Reset Agility", reset.getText());
+            reset.doClick(0);
+        });
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(PanelTest.named(panel, "Undo reset").isVisible());
+            assertTrue(PanelTest.named(panel, "Total chart").getToolTipText().contains("175 XP"));
+        });
         GameStateChanged logout = new GameStateChanged();
         logout.setGameState(GameState.LOGIN_SCREEN);
         bus.post(logout);
@@ -123,7 +135,8 @@ public class PluginTest
         {
             long now = System.currentTimeMillis();
             History.Snapshot snapshot = History.read(in, now).snapshot(now, 5);
-            assertEquals(175, snapshot.gained(Period.HOUR, Skill.AGILITY));
+            assertEquals(0, snapshot.gained(Period.HOUR, Skill.AGILITY));
+            assertEquals(175, snapshot.fullXp(Period.HOUR, Skill.AGILITY));
             assertEquals(175, snapshot.gained(Period.HOUR, History.TOTAL));
         }
         Files.delete(file);

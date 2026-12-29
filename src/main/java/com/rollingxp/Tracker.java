@@ -77,6 +77,17 @@ final class Tracker
         }
     }
 
+    boolean reset(String key, Skill skill, boolean undo)
+    {
+        if (previous == null || !profile.equals(key) || skill == null)
+        {
+            return false;
+        }
+        history.reset(skill, lastSample, undo);
+        save();
+        return true;
+    }
+
     History.Snapshot snapshot(int pauseMinutes)
     {
         History.Snapshot snapshot = history.snapshot(lastSample, pauseMinutes, previous);

@@ -23,15 +23,15 @@ final class XpChartDistribution
     {
         this.data = data;
         this.period = period;
-        total = data.gained(period, History.TOTAL);
+        total = data.fullXp(period, History.TOTAL);
         for (Skill s : Skill.values())
         {
-            if (data.gained(period, s) > 0)
+            if (data.fullXp(period, s) > 0)
             {
                 ranked.add(s);
             }
         }
-        ranked.sort(Comparator.comparingLong((Skill s) -> data.gained(period, s)).reversed());
+        ranked.sort(Comparator.comparingLong((Skill s) -> data.fullXp(period, s)).reversed());
     }
 
     int rows(boolean expanded)
@@ -48,12 +48,12 @@ final class XpChartDistribution
     {
         if (!remainder(row, expanded))
         {
-            return data.gained(period, ranked.get(row));
+            return data.fullXp(period, ranked.get(row));
         }
         long rest = total;
         for (int i = 0; i < row; i++)
         {
-            rest -= data.gained(period, ranked.get(i));
+            rest -= data.fullXp(period, ranked.get(i));
         }
         return rest;
     }

@@ -33,6 +33,107 @@ public class HistoryTest
         }
     }
 
+    @Test public void resetRebasesOnlyOneSkillAcrossAllClocksAndUndoIncludesNewXp()
+    {
+        History h = new History();
+        h.sample(0, xp(100, 50));
+        idle(h, 0, 30_000);
+        h.reset(MINING, 30_000, false);
+        History.Snapshot zero = h.snapshot(30_000, 5);
+        assertFalse(zero.running(MINING));
+        assertTrue(zero.running(SMITHING));
+        for (Period p : Period.values())
+        {
+            assertEquals(0, zero.gained(p, MINING));
+            assertEquals(0, zero.duration(p, MINING, true, true));
+            assertEquals(100, zero.fullXp(p, MINING));
+            assertEquals(150, zero.gained(p, History.TOTAL));
+        }
+        idle(h, 30_000, 50_000);
+        h.sample(50_000, xp(25, 0));
+        idle(h, 50_000, 70_000);
+        History.Snapshot s = h.snapshot(70_000, 5);
+        assertEquals(25, s.gained(HOUR, MINING));
+        assertEquals(50, s.gained(HOUR, SMITHING));
+        assertEquals(175, s.gained(HOUR, History.TOTAL));
+        assertEquals(125, s.today(MINING));
+        assertEquals(125, s.thisWeek(MINING));
+        assertEquals(20_000, s.duration(HOUR, MINING, true, true));
+        assertEquals(40_000, s.duration(HOUR, MINING, true, false));
+        assertEquals(40_000, s.duration(HOUR, MINING, false, false));
+        assertEquals(4500, s.rate(HOUR, MINING, true, true));
+        assertEquals(70_000, s.duration(HOUR, History.TOTAL, true, true));
+        AnalysisQuery.Result zoom = h.query(-10_000, 70_000, 8, true, true);
+        assertEquals(-1, zoom.rate(MINING, 3));
+        assertEquals(25, zoom.gained(MINING));
+        assertEquals(125, zoom.fullXp(MINING));
+        assertEquals(4500, zoom.rate(MINING));
+        assertEquals(100, h.query(-10_000, 10_000, 2, true, true).fullXp(MINING));
+        h.reset(MINING, 70_000, true);
+        History.Snapshot restored = h.snapshot(70_000, 5);
+        assertEquals(125, restored.gained(HOUR, MINING));
+        assertEquals(70_000, restored.duration(HOUR, MINING, true, true));
+        assertEquals(25, s.gained(HOUR, MINING));
+    }
+
+    @Test public void resetSeparatesActionsAndHandlesPartialBinsAndRollingExpiry()
+    {
+        History h = new History();
+        for (int i = 1; i <= 5; i++)
+        {
+            h.sample(i * 5000, xp(100, 0));
+        }
+        assertEquals(5, h.snapshot(25_000, 5).actions(HOUR, MINING));
+        h.reset(MINING, 25_000, false);
+        assertEquals(0, h.snapshot(25_000, 5).actions(HOUR, MINING));
+        for (int i = 6; i <= 10; i++)
+        {
+            h.sample(i * 5000, xp(10, 0));
+        }
+        assertEquals(5, h.snapshot(50_000, 5).actions(HOUR, MINING));
+        for (boolean online : new boolean[]{true, false})
+        {
+            AnalysisQuery.Result result = h.query(0, 50_000, 2, online, false);
+            assertEquals(-1, result.rate(MINING, 0));
+            assertEquals(7200, result.rate(MINING, 1));
+            assertEquals(50, result.gained(MINING));
+            assertEquals(550, result.fullXp(MINING));
+            assertEquals(15_000, h.query(0, 40_000, 1, online, false).duration(MINING));
+        }
+        idle(h, 50_000, 340_000);
+        History.Snapshot s = h.snapshot(340_000, 5);
+        assertFalse(s.resetIn(FIVE_MINUTES, MINING));
+        assertEquals(20, s.gained(FIVE_MINUTES, MINING));
+        assertEquals(300_000, s.duration(FIVE_MINUTES, MINING, true, true));
+        assertEquals(50, s.gained(HOUR, MINING));
+        assertEquals(550, s.fullXp(HOUR, MINING));
+    }
+
+    @Test public void skillResetPersistsAcrossLoginsAndRejectsStaleProfiles()
+    {
+        Tracker tracker = temporaryTracker();
+        tracker.tick("main", 0, xp(1000, 5000));
+        tracker.tick("main", 1000, xp(1100, 5050));
+        assertFalse(tracker.reset("alt", MINING, false));
+        assertFalse(tracker.reset("main", History.TOTAL, false));
+        assertTrue(tracker.reset("main", MINING, false));
+        tracker.tick("main", 5000, xp(1100, 5050));
+        tracker.disconnect();
+        assertFalse(tracker.reset("main", MINING, true));
+        tracker = temporaryTracker();
+        tracker.tick("main", 100_000, xp(1300, 5050));
+        tracker.tick("main", 101_000, xp(1325, 5050));
+        tracker.tick("main", 104_000, xp(1325, 5050));
+        History.Snapshot s = tracker.snapshot(5);
+        assertEquals(25, s.gained(HOUR, MINING));
+        assertEquals(175, s.gained(HOUR, History.TOTAL));
+        assertEquals(3000, s.duration(HOUR, MINING, true, true));
+        assertEquals(8000, s.duration(HOUR, MINING, true, false));
+        assertEquals(103_000, s.duration(HOUR, MINING, false, false));
+        assertTrue(tracker.reset("main", MINING, true));
+        assertEquals(125, tracker.snapshot(5).gained(HOUR, MINING));
+    }
+
     @Test public void exactRollingBoundaries()
     {
         for (Period p : Period.values())

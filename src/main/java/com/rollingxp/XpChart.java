@@ -167,9 +167,10 @@ final class XpChart extends JButton
             }
         }
         timeline = data.timeline(period);
-        previous = compare ? data.previousTimeline(period) : null;
+        previous = compare && data.resetAt(skill) <= timeline.start - period.millis
+            ? data.previousTimeline(period) : null;
         shares = distribution ? new XpChartDistribution(data, period) : null;
-        since = data.since;
+        since = Math.max(data.since, data.resetAt(skill));
         this.skill = skill;
         this.playing = playing;
         this.idle = idle;

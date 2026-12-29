@@ -17,8 +17,9 @@ interface AnalysisQuery
         private final long[][] xp;
         private final long[][] rates;
         private final long[] times;
+        private final long[] fullXp;
 
-        Result(long start, long end, int bins, long[][] xp, long[][] rates, long[] times)
+        Result(long start, long end, int bins, long[][] xp, long[][] rates, long[] times, long[] fullXp)
         {
             this.start = start;
             this.end = end;
@@ -26,7 +27,10 @@ interface AnalysisQuery
             this.xp = xp;
             this.rates = rates;
             this.times = times;
+            this.fullXp = fullXp;
         }
+
+        long fullXp(Skill skill) { return fullXp[History.index(skill)]; }
 
         long gained(Skill skill)
         {

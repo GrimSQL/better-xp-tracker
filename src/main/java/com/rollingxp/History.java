@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,7 @@ final class History
     // Keep an extra hour for timers that cross the left edge of the longest window.
     private static final long RETENTION = 2 * Period.WEEK.millis + Period.HOUR.millis;
     private final Map<Skill, Series> gains = new HashMap<>();
+    private final EnumMap<Skill, Long> resets = new EnumMap<>(Skill.class);
     private final List<Session> sessions = new ArrayList<>();
     private Session active;
     private Archive archive = new Archive(this::totalThrough);
@@ -70,6 +72,25 @@ final class History
         active = null;
     }
 
+    // Only the live counters are rebased. The original drops remain available to undo,
+    // full-period breakdowns, calendar goals and the records archive.
+    void reset(Skill skill, long now, boolean undo)
+    {
+        if (undo)
+        {
+            resets.remove(skill);
+        }
+        else
+        {
+            resets.put(skill, now);
+        }
+    }
+
+    private long cutoff(Skill skill)
+    {
+        return resets.getOrDefault(skill, Long.MIN_VALUE);
+    }
+
     Snapshot snapshot(long now, int pauseMinutes)
     {
         return snapshot(now, pauseMinutes, null);
@@ -77,7 +98,8 @@ final class History
 
     Snapshot snapshot(long now, int pauseMinutes, int[] currentXp)
     {
-        Snapshot result = new Snapshot(currentXp, archive.snapshot(), now);
+        resets.values().removeIf(t -> t <= now - RETENTION);
+        Snapshot result = new Snapshot(currentXp, archive.snapshot(), now, resets);
         result.pauseMinutes = pauseMinutes;
         for (Series series : gains.values())
         {
@@ -97,12 +119,13 @@ final class History
             {
                 Series series = entry.getValue();
                 int skill = index(entry.getKey());
-                int from = series.through(start);
+                long reset = cutoff(entry.getKey());
+                int from = series.through(Math.max(start, reset));
                 int to = series.through(now);
                 if (to > 0)
                 {
                     Gain last = series.entries.get(to - 1);
-                    result.running[skill] = last.session == active && now - last.time < series.timeout;
+                    result.running[skill] = last.time > reset && last.session == active && now - last.time < series.timeout;
                 }
                 if (entry.getKey() != TOTAL && to - from >= 5 && series.consistent(from, to))
                 {
@@ -116,13 +139,20 @@ final class History
     private Timeline timeline(Period period, long start, long end, int bins)
     {
         Timeline line = new Timeline(period, start, end, bins);
+        for (Map.Entry<Skill, Long> reset : resets.entrySet())
+        {
+            if (reset.getValue() > start)
+            {
+                line.clip(index(reset.getKey()), reset.getValue(), sessions);
+            }
+        }
         for (Map.Entry<Skill, Series> entry : gains.entrySet())
         {
             Series series = entry.getValue();
             int from = series.through(start);
             if (from != series.entries.size() || from > 0 && series.entries.get(from - 1).time + series.timeout > start)
             {
-                line.plot(index(entry.getKey()), series, from);
+                line.plot(index(entry.getKey()), series, from, cutoff(entry.getKey()));
             }
         }
         for (Session session : sessions)
@@ -156,7 +186,7 @@ final class History
             }
             times[skill] = line.duration(skill, online, pause);
         }
-        return new AnalysisQuery.Result(start, end, bins, line.cumulative, rates, times);
+        return new AnalysisQuery.Result(start, end, bins, line.cumulative, rates, times, line.fullXp);
     }
 
     // Sample the same prefix sums as the table. The UI never reads the mutable event lists.
@@ -168,6 +198,10 @@ final class History
         private final long[][] cumulative = new long[SKILLS + 1][];
         private final long[][] intervalXp = new long[SKILLS + 1][];
         private final long[][] active = new long[SKILLS + 1][];
+        private final long[] fullXp = new long[SKILLS + 1];
+        private final long[] starts = new long[SKILLS + 1];
+        private final long[][] clippedOnline = new long[SKILLS + 1][];
+        private final long[] clippedDuration = new long[SKILLS + 1];
 
         private final long end;
         private final int bins;
@@ -181,6 +215,7 @@ final class History
             this.end = end;
             this.bins = bins;
             online = new long[bins];
+            java.util.Arrays.fill(starts, start);
         }
 
         private long boundary(int i)
@@ -188,9 +223,33 @@ final class History
             return start + (end - start) * i / bins;
         }
 
+        private void clip(int skill, long reset, List<Session> sessions)
+        {
+            starts[skill] = Math.min(end, reset);
+            long[] times = clippedOnline[skill] = new long[bins];
+            if (reset >= end)
+            {
+                return;
+            }
+            for (Session session : sessions)
+            {
+                if (session.end > reset && session.start < end)
+                {
+                    clippedDuration[skill] += record(session, reset, times);
+                }
+            }
+        }
+
         private void record(Session session)
         {
-            int first = (int) (Math.max(0, session.start - start) * bins / (end - start));
+            loggedIn += record(session, start, online);
+        }
+
+        private long record(Session session, long since, long[] times)
+        {
+            long total = 0;
+            long begin = Math.max(since, session.start);
+            int first = (int) ((begin - start) * bins / (end - start));
             for (int i = first; i < bins; i++)
             {
                 long left = boundary(i);
@@ -198,22 +257,34 @@ final class History
                 {
                     break;
                 }
-                long overlap = Math.max(0, Math.min(session.end, boundary(i + 1)) - Math.max(session.start, left));
-                online[i] += overlap;
-                loggedIn += overlap;
+                long overlap = Math.max(0, Math.min(session.end, boundary(i + 1)) - Math.max(begin, left));
+                times[i] += overlap;
+                total += overlap;
             }
+            return total;
         }
 
-        private void plot(int skill, Series series, int from)
+        private void plot(int skill, Series series, int from, long reset)
         {
+            fullXp[skill] = series.total(series.through(end)) - series.total(from);
+            if (reset >= end)
+            {
+                return;
+            }
+            int baseline = reset == Long.MIN_VALUE ? 0 : series.through(reset);
+            from = Math.max(from, baseline);
             cumulative[skill] = new long[bins];
             intervalXp[skill] = new long[bins];
             active[skill] = new long[bins];
-            long elapsed = series.elapsed(start, from);
+            long elapsed = series.activeSince(start, from, baseline);
             long previous = series.total(from);
             for (int i = 0; i < bins; i++)
             {
                 long end = boundary(i + 1);
+                if (end <= reset)
+                {
+                    continue;
+                }
                 int count = series.through(end);
                 cumulative[skill][i] = series.total(count) - series.total(from);
                 // A drop exactly on a divider starts its timer in the interval to the right.
@@ -228,7 +299,7 @@ final class History
                 }
                 intervalXp[skill][i] = series.total(rateEnd) - previous;
                 previous = series.total(rateEnd);
-                long next = series.elapsed(end, count);
+                long next = series.activeSince(end, count, baseline);
                 active[skill][i] = next - elapsed;
                 trained[skill] += next - elapsed;
                 elapsed = next;
@@ -250,7 +321,9 @@ final class History
         private long intervalRate(int skill, int i, boolean playing, boolean idle)
         {
             long[] times = active[skill];
-            long time = !playing ? boundary(i + 1) - boundary(i) : !idle ? online[i] : times == null ? 0 : times[i];
+            long[] logged = clippedOnline[skill] == null ? online : clippedOnline[skill];
+            long time = !playing ? boundary(i + 1) - Math.max(starts[skill], boundary(i))
+                : !idle ? logged[i] : times == null ? 0 : times[i];
             long[] gains = intervalXp[skill];
             long delta = gains == null ? 0 : gains[i];
             return AnalysisQuery.Result.hourly(delta, time);
@@ -258,7 +331,11 @@ final class History
 
         private long duration(int skill, boolean playing, boolean idle)
         {
-            return !playing ? end - start : idle ? trained[skill] : loggedIn;
+            if (!playing || idle)
+            {
+                return playing ? trained[skill] : end - starts[skill];
+            }
+            return clippedOnline[skill] == null ? loggedIn : clippedDuration[skill];
         }
 
         private long average(Skill skill, boolean playing, boolean idle)
@@ -275,6 +352,7 @@ final class History
         private final int[] currentXp;
         private final boolean[] running = new boolean[SKILLS + 1];
         private final Archive.Snapshot archive;
+        private final EnumMap<Skill, Long> resets;
         private final long dayStart;
         private final long weekStart;
         long since;
@@ -284,8 +362,9 @@ final class History
 
         int pauseMinutes() { return pauseMinutes; }
 
-        Snapshot(int[] currentXp, Archive.Snapshot archive, long now)
+        Snapshot(int[] currentXp, Archive.Snapshot archive, long now, EnumMap<Skill, Long> resets)
         {
+            this.resets = new EnumMap<>(resets);
             this.currentXp = currentXp == null ? null : currentXp.clone();
             this.archive = archive;
             this.now = now;
@@ -297,6 +376,10 @@ final class History
         }
 
         String profile() { return profile; }
+        long resetAt(Skill skill) { return resets.getOrDefault(skill, Long.MIN_VALUE); }
+        boolean sameResets(Snapshot other) { return resets.equals(other.resets); }
+        boolean resetIn(Period period, Skill skill) { return resetAt(skill) > now - period.millis; }
+        long fullXp(Period period, Skill skill) { return timeline(period).fullXp[index(skill)]; }
         Archive.Snapshot archive() { return archive; }
         long today(Skill skill) { return archive.gained(skill, dayStart, now + 1); }
         long thisWeek(Skill skill) { return archive.gained(skill, weekStart, now + 1); }
@@ -336,7 +419,7 @@ final class History
         double trend(Period period, Skill skill, boolean online, boolean idle)
         {
             Timeline previous = previousTimeline(period);
-            if (previous == null || previous.duration(index(skill), online, idle) < 60_000
+            if (previous == null || resetAt(skill) > previous.start || previous.duration(index(skill), online, idle) < 60_000
                 || duration(period, skill, online, idle) < 60_000)
             {
                 return Double.NaN;
@@ -457,6 +540,12 @@ final class History
             }
         }
 
+        // A pre-reset timer cannot carry idle time into the new measurement.
+        long activeSince(long time, int count, int baseline)
+        {
+            return count <= baseline ? 0 : elapsed(time, count) - entries.get(baseline).elapsedBefore;
+        }
+
         long elapsed(long time, int count)
         {
             if (count == 0)
@@ -523,6 +612,17 @@ final class History
             }
         }
         archive.write(out);
+        // Optional trailer. Existing RollingXP2 files end immediately after the archive.
+        if (resets.isEmpty())
+        {
+            return;
+        }
+        out.writeByte(resets.size());
+        for (Map.Entry<Skill, Long> reset : resets.entrySet())
+        {
+            out.writeUTF(reset.getKey().name());
+            out.writeLong(reset.getValue());
+        }
     }
 
     // Version 1 stored one series per skill. Replay them in time order once on upgrade,
@@ -650,6 +750,20 @@ final class History
         else
         {
             history.archive = Archive.read(in, history::totalThrough);
+            int count = in.read();
+            if (count > SKILLS)
+            {
+                throw new IOException("Invalid skill reset count");
+            }
+            for (int i = 0; i < count; i++)
+            {
+                Skill skill = Skill.valueOf(in.readUTF());
+                long time = in.readLong();
+                if (time <= now && time > now - RETENTION)
+                {
+                    history.resets.put(skill, time);
+                }
+            }
         }
         history.prune(now);
         return history;

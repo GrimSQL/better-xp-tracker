@@ -12,6 +12,12 @@ Open the gold stopwatch in the RuneLite sidebar. **Simple** shows Total XP, XP/h
 
 Click **Last hour** to compare all ten periods. Choose a row to update the graph and ranking. Click **Details** for the full tracker and **Simple** to return. Switching views keeps the selected period. RuneLite remembers the view you last chose.
 
+### Starting a fresh measurement
+
+Right-click a skill in **Simple**, **Details** or the analysis window and choose **Reset** when you switch training methods. XP gained, XP/h and estimated actions for that skill start over across all ten periods. Each period still rolls forward as usual. The reset is saved for this character. Total XP, the full XP distribution, other skills, goals, history and records stay intact.
+
+Right-click the skill and choose **Undo reset** to show the full periods again, including XP earned since the reset. If the skill drops out of the top three, **Simple** offers an undo button for 15 seconds. You can also find the skill in **Details** or the analysis window.
+
 ## Detailed view
 
 ![Rolling hourly rates](docs/total.png) ![Expanded Strength graph](docs/curve.png) ![Pinned Slayer skill](docs/skill.png)

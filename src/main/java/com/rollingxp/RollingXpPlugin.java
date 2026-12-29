@@ -67,6 +67,13 @@ public class RollingXpPlugin extends Plugin
         syncing = true;
         panel = new RollingXpPanel(icons, config);
         RollingXpPanel target = panel;
+        target.setResetHandler((profile, skill, undo) -> executor.execute(() ->
+        {
+            if (target == panel && tracker.reset(profile, skill, undo))
+            {
+                publish(target, tracker.snapshot(target.pauseMinutes()), tracker.warning());
+            }
+        }));
         target.setQuery((start, end, bins, online, pause, callback) ->
         {
             String profile = target.profile();

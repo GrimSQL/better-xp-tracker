@@ -53,6 +53,7 @@ final class SkillRow extends JButton
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         setAlignmentX(LEFT_ALIGNMENT);
         pin.setVisible(false);
+        pin.setInheritsPopupMenu(true);
         add(pin, BorderLayout.EAST);
     }
 
@@ -102,7 +103,8 @@ final class SkillRow extends JButton
         gainText = "+" + compact(gained) + " XP";
         rateText = rate > 0 ? compact(rate) + " XP/h" : "No rate";
         long left = goal != null ? goal.remaining : level.remaining;
-        eta = left == 0 ? "" : paused ? "Paused" : rate == 0 ? "-" : "ETA " + estimate(left, rate);
+        eta = data.resetIn(period, skill) && gained == 0 ? "Reset"
+            : left == 0 ? "" : paused ? "Paused" : rate == 0 ? "-" : "ETA " + estimate(left, rate);
         double change = showTrends ? data.trend(period, skill, playing, idle) : Double.NaN;
         trend = trendText(change);
         trendColor = change < 0 ? DOWN : change > 0 ? XpChart.MINT : ColorScheme.LIGHT_GRAY_COLOR;
@@ -112,7 +114,8 @@ final class SkillRow extends JButton
         setToolTipText("<html>" + description + "<br>" + target
             + (trend.isEmpty() ? "" : "<br>" + trend + " vs previous " + period.label)
             + (left > 0 && rate > 0 ? "<br>" + estimate(left, rate) + " at this rate" : "")
-            + "<br>" + hint + "</html>");
+            + (data.resetIn(period, skill) ? "<br>Since reset at " + AnalysisChart.time(data.resetAt(skill), "d MMM HH:mm:ss") : "")
+            + "<br>" + hint + "<br>Right-click to reset</html>");
         getAccessibleContext().setAccessibleName(description + ", " + target + ", " + eta + ", " + trend + ", " + hint);
         int height = 43 + (compact ? 0 : 17) + (progress ? 23 : 0) + (expanded ? 0 : 4);
         if (getPreferredSize().height != height)
