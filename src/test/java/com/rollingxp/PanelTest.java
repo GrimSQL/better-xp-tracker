@@ -292,7 +292,7 @@ public class PanelTest
             reset.doClick(0);
             assertEquals(0, h.snapshot(7200_000, 5).gained(Period.WEEK, Skill.STRENGTH));
             assertTrue(allVisible(named(panel, "Undo reset"), panel));
-            render(panel.getWrappedPanel(), "reset-simple", 242, 340);
+            render(panel.getWrappedPanel(), "reset-simple", 242, 352);
             click(panel, "Undo reset");
             assertFalse(named(panel, "Undo reset").isVisible());
             click(panel, "Details");
@@ -311,6 +311,54 @@ public class PanelTest
         });
     }
 
+    @Test public void simpleRowsShowIndividualRatesEvenWhenOneTimerPauses() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), mock(ConfigManager.class));
+            History h = new History();
+            for (int t = 0; t <= 450; t += 10)
+            {
+                int[] gains = new int[Skill.values().length];
+                gains[Skill.STRENGTH.ordinal()] = t == 0 || t == 240 ? 4208 : 0;
+                gains[Skill.RANGED.ordinal()] = t == 90 ? 4286 : 0;
+                gains[Skill.SLAYER.ordinal()] = t == 300 ? 3592 : 0;
+                gains[Skill.HITPOINTS.ordinal()] = t == 120 ? 2806 : 0;
+                h.sample(t * 1000L, gains);
+            }
+            History.Snapshot s = h.snapshot(450_000, 5);
+            panel.updateHistory(s, null);
+            render(panel.getWrappedPanel(), "simple-combat", 242, 322);
+            assertFalse(s.running(Skill.RANGED));
+            Skill[] skills = {Skill.STRENGTH, Skill.RANGED, Skill.SLAYER};
+            String[] rates = {"67,328 XP/h", "51,432 XP/h", "86,208 XP/h"};
+            for (int i = 0; i < skills.length; i++)
+            {
+                JButton row = named(panel, "Top skill " + (i + 1));
+                assertTrue(row.getAccessibleContext().getAccessibleName().contains(rates[i]));
+                // The rate must also be painted on the right, outside the share bar.
+                BufferedImage pixels = new BufferedImage(row.getWidth(), row.getHeight(), BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = pixels.createGraphics();
+                row.printAll(g);
+                g.dispose();
+                int color = SkillPalette.color(skills[i]).getRGB();
+                int ink = 0;
+                for (int y = row.getHeight() / 2; y < row.getHeight(); y++)
+                {
+                    for (int x = row.getWidth() * 2 / 3; x < row.getWidth(); x++)
+                    {
+                        if (pixels.getRGB(x, y) == color) { ink++; }
+                    }
+                }
+                assertTrue("Missing visible rate for " + skills[i], ink > 10);
+            }
+            find(panel, JCheckBox.class).stream().filter(b -> "Logged-in time only".equals(b.getText()))
+                .findFirst().orElseThrow().doClick(0);
+            assertTrue(named(panel, "Top skill 2").getToolTipText().contains("4,286 XP/h"));
+        });
+    }
+
     @Test public void simpleOverviewKeepsTotalsAndOpensAllPeriods() throws Exception
     {
         SwingUtilities.invokeAndWait(() ->
@@ -324,7 +372,7 @@ public class PanelTest
             History.Snapshot s = h.snapshot(7200_000, 5, new int[Skill.values().length]);
             s.profile = "test";
             panel.updateHistory(s, null);
-            render(panel.getWrappedPanel(), "simple", 242, 310);
+            render(panel.getWrappedPanel(), "simple", 242, 322);
             SimpleOverview overview = find(panel, SimpleOverview.class).get(0);
             assertTrue(overview.isVisible());
             assertEquals(0, find(panel, PeriodRow.class).stream().filter(r -> allVisible(r, panel)).count());
@@ -339,19 +387,19 @@ public class PanelTest
                 java.awt.event.MouseEvent.MOUSE_MOVED, 0, 0, 115, 64, 0, false);
             chart.dispatchEvent(hover);
             assertTrue(chart.getToolTipText(hover).contains("XP/h"));
-            render(panel.getWrappedPanel(), "simple-hover", 242, 310);
+            render(panel.getWrappedPanel(), "simple-hover", 242, 322);
             chart.dispatchEvent(new java.awt.event.MouseEvent(chart,
                 java.awt.event.MouseEvent.MOUSE_EXITED, 0, 0, 0, 0, 0, false));
             click(panel, "All periods");
             panel.updateHistory(s, null);
-            render(panel.getWrappedPanel(), "simple-periods", 242, 610);
+            render(panel.getWrappedPanel(), "simple-periods", 242, 622);
             assertEquals(11, find(panel, PeriodRow.class).stream().filter(r -> allVisible(r, panel)).count());
             render(panel.getWrappedPanel(), "simple-scroll", 242, 365);
             assertTrue(panel.getWidth() < 242);
             click(panel, "Select 7 days");
             assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Fishing"));
             assertEquals("Last 7 days", named(panel, "All periods").getText());
-            render(panel.getWrappedPanel(), "simple-week", 242, 310);
+            render(panel.getWrappedPanel(), "simple-week", 242, 322);
             click(panel, "Details");
             assertFalse(overview.isVisible());
             assertEquals("Last 7 days", named(panel, "Graph").getText());
@@ -370,7 +418,7 @@ public class PanelTest
             assertFalse(named(panel, "Top skill 1").isVisible());
             click(panel, "All periods");
             click(panel, "Select 1 hour");
-            render(panel.getWrappedPanel(), "simple-paused", 242, 310);
+            render(panel.getWrappedPanel(), "simple-paused", 242, 322);
             assertTrue(named(panel, "Total chart").getAccessibleContext().getAccessibleName().contains("paused"));
             int[] single = new int[Skill.values().length];
             single[Skill.WOODCUTTING.ordinal()] = 12345678;
@@ -383,7 +431,7 @@ public class PanelTest
             click(panel, "Select 5 min");
             assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Woodcutting"));
             assertFalse(named(panel, "Top skill 2").isVisible());
-            render(panel.getWrappedPanel(), "simple-single", 225, 238);
+            render(panel.getWrappedPanel(), "simple-single", 225, 242);
             panel.updateHistory(null, null);
             assertFalse(overview.isVisible());
         });

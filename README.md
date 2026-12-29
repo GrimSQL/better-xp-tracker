@@ -8,7 +8,7 @@ The previews show simulated training in RuneLite's native look and feel.
 
 ## Using the sidebar
 
-Open the gold stopwatch in the RuneLite sidebar. **Simple** shows Total XP, XP/h and the three largest contributors for the last hour. The thin line beneath a skill shows its share of total XP. Hover for exact values. Click the graph or a skill to open its analysis window.
+Open the gold stopwatch in the RuneLite sidebar. **Simple** shows XP gained and XP/h for Total and the three skills with the largest gains in the last hour. Each skill's hourly rate appears beneath its XP gain and uses its own timer. The thin line beneath a skill shows its share of total XP. Hover for exact values. Click the graph or a skill to open its analysis window.
 
 Click **Last hour** to compare all ten periods. Choose a row to update the graph and ranking. Click **Details** for the full tracker and **Simple** to return. Switching views keeps the selected period. RuneLite remembers the view you last chose.
 

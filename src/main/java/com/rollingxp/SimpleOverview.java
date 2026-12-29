@@ -107,7 +107,7 @@ final class SimpleOverview extends JPanel
             row.setName("Top skill " + (i + 1));
             row.addActionListener(e -> analyze.accept(row.skill));
             top[i] = row;
-            line(this, row, 36);
+            line(this, row, 40);
         }
         undo.setVisible(false);
         undo.addActionListener(e ->
@@ -200,6 +200,8 @@ final class SimpleOverview extends JPanel
         private final Map<Skill, Icon> icons;
         private Skill skill;
         private long xp;
+        private String gainText;
+        private String rateText;
         private double share;
         private Color accent;
 
@@ -220,8 +222,11 @@ final class SimpleOverview extends JPanel
             share = (double) xp / data.gained(period, null);
             accent = SkillPalette.color(skill, !colors);
             String summary = skill.getName() + "   " + AnalysisChart.number(xp) + " XP   " + SkillRow.percent(share);
-            String rate = data.duration(period, skill, online, idle) == 0 ? "Waiting for timer"
-                : AnalysisChart.number(data.rate(period, skill, online, idle)) + " XP/h";
+            boolean timed = data.duration(period, skill, online, idle) > 0;
+            long hourly = data.rate(period, skill, online, idle);
+            gainText = "+" + SkillRow.compact(xp) + " XP";
+            rateText = (timed ? SkillRow.compact(hourly) : "-") + " XP/h";
+            String rate = timed ? AnalysisChart.number(hourly) + " XP/h" : "Waiting for timer";
             setToolTipText("<html>" + summary + "<br>" + rate
                 + (data.resetIn(period, skill) ? "<br>Since reset at " + AnalysisChart.time(data.resetAt(skill), "d MMM HH:mm:ss") : "")
                 + "<br>Click for chart, right-click to reset</html>");
@@ -233,16 +238,18 @@ final class SimpleOverview extends JPanel
             if (xp <= 0) { return; }
             surface(g, 0, getHeight() - 1);
             Icon icon = icons.get(skill);
-            icon.paintIcon(this, g, 17 - icon.getIconWidth() / 2, 17 - icon.getIconHeight() / 2);
+            icon.paintIcon(this, g, 17 - icon.getIconWidth() / 2, 19 - icon.getIconHeight() / 2);
             g.setFont(FontManager.getRunescapeFont());
             g.setColor(Color.WHITE);
             g.drawString(skill.getName(), 34, 19);
-            right(g, "+" + SkillRow.compact(xp) + " XP", 19);
-            int length = getWidth() - 44;
+            right(g, gainText, 16);
+            // Reserve the same space for rates on every row so shares stay comparable.
+            int length = Math.max(1, getWidth() - 34 - 10 - 84);
             g.setColor(new Color(0x3c3c3c));
             g.fillRect(34, 26, length, 2);
             g.setColor(accent);
             g.fillRect(34, 26, Math.max(1, (int) Math.round(length * share)), 2);
+            right(g, rateText, 32);
         }
     }
 
