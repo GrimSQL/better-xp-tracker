@@ -56,10 +56,15 @@ final class PeriodRow extends JButton
         amount = shortNumber(xp);
         rate = time == 0 ? "-" : shortNumber(hourly);
         trend = data.trend(period, skill, online, idle);
-        String label = (skill == null ? "Total" : skill.getName()) + " in the last " + period.label;
+        String label = (skill == null ? "Total" : skill.getName()) + (period == Period.ALL_TIME
+            ? " since " + AnalysisChart.time(data.firstSeen(), "d MMM yyyy HH:mm") : " in the last " + period.label);
         String stats = String.format(Locale.US, "%,d XP gained, ", xp) + (time == 0 ? "waiting for timer"
             : String.format(Locale.US, "%,d XP/h over ", hourly) + RollingXpPanel.duration(time));
-        String change = !trends ? "" : Double.isFinite(trend)
+        if (online && data.missingTimers(period))
+        {
+            stats = String.format(Locale.US, "%,d XP gained. Older timer data unavailable.", xp);
+        }
+        String change = !trends || period == Period.ALL_TIME ? "" : Double.isFinite(trend)
             ? String.format(Locale.US, "<br>%+.1f%% XP/h vs previous %s", trend, period.label)
             : "<br>Trend needs two recorded periods,<br>a minute of timing in each and a previous rate.";
         setToolTipText("<html>" + label + "<br>" + stats + change + "<br>Click to chart this period</html>");
@@ -93,13 +98,13 @@ final class PeriodRow extends JButton
         g.setFont(header || current ? FontManager.getRunescapeBoldFont() : FontManager.getRunescapeFont());
         int y = h / 2 + 4;
         int rateEnd = trends ? w - 48 : w - 5;
-        int gainedEnd = (rateEnd + 43) / 2;
+        int gainedEnd = (rateEnd + 53) / 2;
         g.setColor(header ? ColorScheme.BRAND_ORANGE : current ? XpChart.GOLD : Color.WHITE);
         if (header)
         {
             RollingXpPanel.chevron(g, 3, h / 2, isSelected());
             g.setColor(ColorScheme.BRAND_ORANGE);
-            g.drawString(isSelected() ? "Periods" : "Last", 16, y);
+            g.drawString(isSelected() ? "Periods" : "Period", 16, y);
             if (isSelected())
             {
                 right(g, "Show all", w - 5, y);

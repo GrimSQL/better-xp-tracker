@@ -170,7 +170,7 @@ final class XpChart extends JButton
         previous = compare && data.resetAt(skill) <= timeline.start - period.millis
             ? data.previousTimeline(period) : null;
         shares = distribution ? new XpChartDistribution(data, period) : null;
-        since = Math.max(data.since, data.resetAt(skill));
+        since = period == Period.ALL_TIME ? data.firstSeen() : Math.max(data.since, data.resetAt(skill));
         this.skill = skill;
         this.playing = playing;
         this.idle = idle;
@@ -193,7 +193,7 @@ final class XpChart extends JButton
 
     private long value(History.Timeline series, int i)
     {
-        if (series.start + (i + 1) * series.period.intervalMillis < since)
+        if (series.boundary(i + 1) < since)
         {
             return -1;
         }
@@ -209,10 +209,14 @@ final class XpChart extends JButton
 
     private String interval(History.Timeline series)
     {
-        long start = series.start + cursor * series.period.intervalMillis;
+        long start = series.boundary(cursor);
+        if (series.period == Period.ALL_TIME && series.boundary(cursor + 1) - start >= Period.HOUR.millis)
+        {
+            return AnalysisChart.time(start, "d MMM HH:mm") + " - " + AnalysisChart.time(series.boundary(cursor + 1), "d MMM HH:mm");
+        }
         DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ENGLISH).withZone(ZoneId.systemDefault());
         DateTimeFormatter day = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH).withZone(ZoneId.systemDefault());
-        Instant end = Instant.ofEpochMilli(start + series.period.intervalMillis);
+        Instant end = Instant.ofEpochMilli(series.boundary(cursor + 1));
         return (rates ? time.format(Instant.ofEpochMilli(start)) + " - " : "") + time.format(end) + "  " + day.format(end);
     }
 
@@ -470,14 +474,14 @@ final class XpChart extends JButton
             g.drawLine(start - 15, 9, start - 3, 9);
             g.drawString(avg, start, 13);
         }
-        String left = timeline.period.label + " ago";
+        String left = timeline.period == Period.ALL_TIME ? AnalysisChart.time(timeline.start, "d MMM") : timeline.period.label + " ago";
         String step = stepLabel();
         int last = right - fm.stringWidth("Now");
         g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
         g.drawString(left, 7, bottom + 16);
         g.drawString("Now", last, bottom + 16);
         int start = 7 + fm.stringWidth(left);
-        if (compare)
+        if (compare && timeline.period != Period.ALL_TIME)
         {
             step = previous == null ? "No prior data" : "Previous";
             g.setColor(previous == null ? ColorScheme.LIGHT_GRAY_COLOR : PREVIOUS);
@@ -494,6 +498,10 @@ final class XpChart extends JButton
 
     private String stepLabel()
     {
+        if (timeline.period == Period.ALL_TIME)
+        {
+            return "All time";
+        }
         long seconds = timeline.period.intervalMillis / 1000;
         String unit = seconds < 60 ? seconds + "s" : seconds < 3600 ? seconds / 60 + "m" : seconds / 3600 + "h";
         return unit + (rates ? " bars" : " steps");

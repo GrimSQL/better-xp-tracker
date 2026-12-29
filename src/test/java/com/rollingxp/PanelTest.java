@@ -176,8 +176,8 @@ public class PanelTest
                     assertTrue("native period width " + row.getWidth(), row.getWidth() >= 195);
                     assertTrue(row.getHeight() >= 20);
                 }
-                panel.setQuery((start, end, bins, online, idle, done) ->
-                    done.accept(h.query(start, end, bins, online, idle)));
+                panel.setQuery((start, end, bins, online, idle, lifetime, done) ->
+                    done.accept(h.query(start, end, bins, online, idle, lifetime)));
                 JFrame window = panel.prepareAnalysis(false, null);
                 assertEquals("Better XP Tracker", window.getTitle());
                 assertTrue(window.isDisplayable());
@@ -359,6 +359,36 @@ public class PanelTest
         });
     }
 
+    @Test public void allTimeCanBeSelectedFromBothViews() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), mock(ConfigManager.class));
+            History h = demo();
+            int[] xp = new int[Skill.values().length];
+            xp[Skill.MINING.ordinal()] = 123456;
+            h.sample(Period.WEEK.millis * 3, xp);
+            h.sample(Period.WEEK.millis * 3 + 10_000, new int[xp.length]);
+            long now = Period.WEEK.millis * 3 + 10_000;
+            h.prune(now);
+            panel.updateHistory(h.snapshot(now, 5), null);
+            click(panel, "All periods");
+            click(panel, "Select All time");
+            assertEquals("All time", named(panel, "All periods").getText());
+            assertTrue(named(panel, "Total chart").getToolTipText().contains("692,824 XP"));
+            assertTrue(named(panel, "Top skill 1").getToolTipText().contains("Fishing"));
+            render(panel.getWrappedPanel(), "simple-lifetime", 242, 322);
+            click(panel, "Details");
+            assertEquals("All time", named(panel, "Graph").getText());
+            click(panel, "7 days");
+            click(panel, "All time");
+            render(panel.getWrappedPanel(), "all-time", 242, 820);
+            click(panel, "Simple");
+            assertEquals("All time", named(panel, "All periods").getText());
+        });
+    }
+
     @Test public void simpleOverviewKeepsTotalsAndOpensAllPeriods() throws Exception
     {
         SwingUtilities.invokeAndWait(() ->
@@ -392,8 +422,8 @@ public class PanelTest
                 java.awt.event.MouseEvent.MOUSE_EXITED, 0, 0, 0, 0, 0, false));
             click(panel, "All periods");
             panel.updateHistory(s, null);
-            render(panel.getWrappedPanel(), "simple-periods", 242, 622);
-            assertEquals(11, find(panel, PeriodRow.class).stream().filter(r -> allVisible(r, panel)).count());
+            render(panel.getWrappedPanel(), "simple-periods", 242, 676);
+            assertEquals(Period.values().length + 1, find(panel, PeriodRow.class).stream().filter(r -> allVisible(r, panel)).count());
             render(panel.getWrappedPanel(), "simple-scroll", 242, 365);
             assertTrue(panel.getWidth() < 242);
             click(panel, "Select 7 days");

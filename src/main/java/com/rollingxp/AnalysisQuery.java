@@ -7,7 +7,7 @@ import net.runelite.api.Skill;
 @FunctionalInterface
 interface AnalysisQuery
 {
-    void request(long start, long end, int bins, boolean online, boolean pause, Consumer<Result> callback);
+    void request(long start, long end, int bins, boolean online, boolean pause, boolean lifetime, Consumer<Result> callback);
 
     final class Result
     {

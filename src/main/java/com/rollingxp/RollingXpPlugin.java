@@ -74,7 +74,7 @@ public class RollingXpPlugin extends Plugin
                 publish(target, tracker.snapshot(target.pauseMinutes()), tracker.warning());
             }
         }));
-        target.setQuery((start, end, bins, online, pause, callback) ->
+        target.setQuery((start, end, bins, online, pause, lifetime, callback) ->
         {
             String profile = target.profile();
             if (profile == null || target != panel)
@@ -83,7 +83,7 @@ public class RollingXpPlugin extends Plugin
             }
             executor.execute(() ->
             {
-                AnalysisQuery.Result result = tracker.query(profile, start, end, bins, online, pause);
+                AnalysisQuery.Result result = tracker.query(profile, start, end, bins, online, pause, lifetime);
                 if (result != null)
                 {
                     SwingUtilities.invokeLater(() ->

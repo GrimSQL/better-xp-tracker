@@ -28,10 +28,14 @@ final class History
     }
 
     // Keep an extra hour for timers that cross the left edge of the longest window.
-    private static final long RETENTION = 2 * Period.WEEK.millis + Period.HOUR.millis;
+    private static final long RETENTION = Period.MONTH.millis + Period.HOUR.millis;
+    private static final long RESET_RETENTION = 2 * Period.MONTH.millis;
     private final Map<Skill, Series> gains = new HashMap<>();
     private final EnumMap<Skill, Long> resets = new EnumMap<>(Skill.class);
     private final List<Session> sessions = new ArrayList<>();
+    private final ArchivedTimer oldOnline = new ArchivedTimer();
+    private boolean missingTimers;
+    private long archivedThrough = Long.MIN_VALUE;
     private Session active;
     private Archive archive = new Archive(this::totalThrough);
 
@@ -98,22 +102,31 @@ final class History
 
     Snapshot snapshot(long now, int pauseMinutes, int[] currentXp)
     {
-        resets.values().removeIf(t -> t <= now - RETENTION);
+        resets.values().removeIf(t -> t <= now - RESET_RETENTION);
         Snapshot result = new Snapshot(currentXp, archive.snapshot(), now, resets);
         result.pauseMinutes = pauseMinutes;
         for (Series series : gains.values())
         {
             series.indexTime(pauseMinutes * 60_000L);
         }
-        result.since = Math.max(now - 2 * Period.WEEK.millis, Math.min(now, result.archive.firstSeen()));
+        result.since = result.firstSeen();
         for (Period period : Period.values())
         {
+            if (period == Period.ALL_TIME)
+            {
+                result.charts[period.ordinal()] = extended(period, result.archive, result.firstSeen(), now, period.intervals);
+                continue;
+            }
             long start = now - period.millis;
-            Timeline timeline = timeline(period, start, now, period.intervals);
+            Timeline timeline = start < archivedThrough + Period.HOUR.millis
+                ? extended(period, result.archive, start, now, period.intervals)
+                : timeline(period, start, now, period.intervals);
             result.charts[period.ordinal()] = timeline;
             if (start - period.millis >= result.since)
             {
-                result.before[period.ordinal()] = timeline(period, start - period.millis, start, period.intervals);
+                result.before[period.ordinal()] = period == Period.MONTH
+                    ? extended(period, result.archive, start - period.millis, start, period.intervals)
+                    : timeline(period, start - period.millis, start, period.intervals);
             }
             for (Map.Entry<Skill, Series> entry : gains.entrySet())
             {
@@ -165,13 +178,80 @@ final class History
         return line;
     }
 
+    // All time and the previous month can include data older than the exact rolling history.
+    private Timeline extended(Period period, Archive.Snapshot saved, long start, long end, int bins)
+    {
+        Timeline line = new Timeline(period, start, end, bins);
+        line.missingTimers = missingTimers && start <= archivedThrough;
+        if (end > start)
+        {
+            long before = oldOnline.through(start, 0);
+            for (int i = 0; i < bins; i++)
+            {
+                long next = oldOnline.through(line.boundary(i + 1), 0);
+                line.online[i] = next - before;
+                line.loggedIn += next - before;
+                before = next;
+            }
+            for (Session session : sessions)
+            {
+                if (session.end > start && session.start < end)
+                {
+                    line.record(session);
+                }
+            }
+        }
+        for (Map.Entry<Skill, Series> entry : gains.entrySet())
+        {
+            Skill skill = entry.getKey();
+            Series series = entry.getValue();
+            int column = index(skill);
+            boolean includeFirst = period == Period.ALL_TIME && start <= saved.firstSeen();
+            int from = includeFirst ? 0 : series.through(start);
+            line.plot(column, series, from, Long.MIN_VALUE);
+            if (start > archivedThrough + Period.HOUR.millis)
+            {
+                continue;
+            }
+            // Only the expired share comes from the archive. A 15-minute bucket
+            // straddling the cutoff may also contain drops still in the live series.
+            long retained = series.total(series.entries.size()) - series.base;
+            long expired = saved.gained(skill, Long.MIN_VALUE, Long.MAX_VALUE) - retained;
+            long base = includeFirst ? 0 : Math.min(expired, saved.gained(skill, Long.MIN_VALUE, start));
+            long previous = base;
+            long elapsed = series.oldActive.through(start, series.timeout);
+            for (int i = 0; i < bins; i++)
+            {
+                long right = line.boundary(i + 1);
+                long amount = right >= archivedThrough ? expired
+                    : Math.min(expired, saved.gained(skill, Long.MIN_VALUE, right));
+                line.cumulative[column][i] += amount - base;
+                line.intervalXp[column][i] += amount - previous;
+                previous = amount;
+                long next = series.oldActive.through(right, series.timeout);
+                line.active[column][i] += next - elapsed;
+                line.trained[column] += next - elapsed;
+                elapsed = next;
+            }
+            line.fullXp[column] += previous - base;
+        }
+        return line;
+    }
+
     AnalysisQuery.Result query(long start, long end, int bins, boolean online, boolean pause)
     {
-        if (end <= start || bins < 1 || bins > 4096 || end - start > RETENTION)
+        return query(start, end, bins, online, pause, false);
+    }
+
+    AnalysisQuery.Result query(long start, long end, int bins, boolean online, boolean pause, boolean lifetime)
+    {
+        if (end < start || bins < 1 || bins > 4096 || !lifetime && (end == start || end - start > RETENTION))
         {
             throw new IllegalArgumentException("Invalid graph range");
         }
-        Timeline line = timeline(null, start, end, bins);
+        Timeline line = lifetime || start < archivedThrough + Period.HOUR.millis
+            ? extended(lifetime ? Period.ALL_TIME : null, archive.snapshot(), start, end, bins)
+            : timeline(null, start, end, bins);
         long[][] rates = new long[SKILLS + 1][bins];
         long[] times = new long[SKILLS + 1];
         for (int skill = 0; skill <= SKILLS; skill++)
@@ -207,6 +287,7 @@ final class History
         private final int bins;
         private final long[] trained = new long[SKILLS + 1];
         private long loggedIn;
+        private boolean missingTimers;
 
         Timeline(Period period, long start, long end, int bins)
         {
@@ -218,7 +299,7 @@ final class History
             java.util.Arrays.fill(starts, start);
         }
 
-        private long boundary(int i)
+        long boundary(int i)
         {
             return start + (end - start) * i / bins;
         }
@@ -320,6 +401,10 @@ final class History
 
         private long intervalRate(int skill, int i, boolean playing, boolean idle)
         {
+            if (missingTimers && playing)
+            {
+                return -1;
+            }
             long[] times = active[skill];
             long[] logged = clippedOnline[skill] == null ? online : clippedOnline[skill];
             long time = !playing ? boundary(i + 1) - Math.max(starts[skill], boundary(i))
@@ -331,6 +416,10 @@ final class History
 
         private long duration(int skill, boolean playing, boolean idle)
         {
+            if (missingTimers && playing)
+            {
+                return 0;
+            }
             if (!playing || idle)
             {
                 return playing ? trained[skill] : end - starts[skill];
@@ -378,7 +467,9 @@ final class History
         String profile() { return profile; }
         long resetAt(Skill skill) { return resets.getOrDefault(skill, Long.MIN_VALUE); }
         boolean sameResets(Snapshot other) { return resets.equals(other.resets); }
-        boolean resetIn(Period period, Skill skill) { return resetAt(skill) > now - period.millis; }
+        long firstSeen() { return Math.min(now, archive.firstSeen()); }
+        boolean missingTimers(Period period) { return timeline(period).missingTimers; }
+        boolean resetIn(Period period, Skill skill) { return period != Period.ALL_TIME && resetAt(skill) > now - period.millis; }
         long fullXp(Period period, Skill skill) { return timeline(period).fullXp[index(skill)]; }
         Archive.Snapshot archive() { return archive; }
         long today(Skill skill) { return archive.gained(skill, dayStart, now + 1); }
@@ -461,6 +552,7 @@ final class History
     // Prefix sums make each window two binary searches, even after a week of training.
     private static final class Series
     {
+        final ArchivedTimer oldActive = new ArchivedTimer();
         final List<Gain> entries = new ArrayList<>();
         long base;
         long timeout;
@@ -577,10 +669,28 @@ final class History
     {
         archive.freezeRecords();
         long cutoff = now - RETENTION;
+        archivedThrough = Math.max(archivedThrough, cutoff);
+        for (Session session : sessions)
+        {
+            if (session.end <= cutoff)
+            {
+                oldOnline.add(session.start, session.end);
+            }
+        }
         sessions.removeIf(s -> s.end <= cutoff);
         for (Series series : gains.values())
         {
             int expired = series.through(cutoff);
+            for (int i = 0; i < expired; i++)
+            {
+                Gain gain = series.entries.get(i);
+                long stop = gain.session.end;
+                if (i + 1 < series.entries.size())
+                {
+                    stop = Math.min(stop, series.entries.get(i + 1).time);
+                }
+                series.oldActive.add(gain.time, stop);
+            }
             series.base = series.total(expired);
             series.entries.subList(0, expired).clear();
             if (expired > 0)
@@ -613,15 +723,21 @@ final class History
         }
         archive.write(out);
         // Optional trailer. Existing RollingXP2 files end immediately after the archive.
-        if (resets.isEmpty())
-        {
-            return;
-        }
         out.writeByte(resets.size());
         for (Map.Entry<Skill, Long> reset : resets.entrySet())
         {
             out.writeUTF(reset.getKey().name());
             out.writeLong(reset.getValue());
+        }
+        out.writeByte(1);
+        out.writeBoolean(missingTimers);
+        out.writeLong(archivedThrough);
+        oldOnline.write(out);
+        out.writeByte(gains.size());
+        for (Map.Entry<Skill, Series> entry : gains.entrySet())
+        {
+            out.writeUTF(entry.getKey() == TOTAL ? "TOTAL" : entry.getKey().name());
+            entry.getValue().oldActive.write(out);
         }
     }
 
@@ -691,7 +807,7 @@ final class History
                 throw new IOException("Invalid XP session");
             }
             lastEnd = end;
-            if (start <= now && (legacy || end > now - RETENTION))
+            if (start <= now)
             {
                 history.sessions.add(new Session(start, Math.min(now, end)));
             }
@@ -724,11 +840,7 @@ final class History
                 }
                 previousTime = time;
                 previousSum = sum;
-                if (!legacy && time <= now - RETENTION)
-                {
-                    series.base = sum;
-                }
-                else if (time <= now)
+                if (time <= now)
                 {
                     while (session < history.sessions.size() && history.sessions.get(session).end < time)
                     {
@@ -759,10 +871,49 @@ final class History
             {
                 Skill skill = Skill.valueOf(in.readUTF());
                 long time = in.readLong();
-                if (time <= now && time > now - RETENTION)
+                if (time <= now && time > now - RESET_RETENTION)
                 {
                     history.resets.put(skill, time);
                 }
+            }
+            int timerFormat = in.read();
+            if (timerFormat == 1)
+            {
+                history.missingTimers = in.readBoolean();
+                history.archivedThrough = in.readLong();
+                history.oldOnline.read(in);
+                int clocks = in.readUnsignedByte();
+                if (clocks != skills)
+                {
+                    throw new IOException("Invalid archived skill count");
+                }
+                for (int i = 0; i < clocks; i++)
+                {
+                    String name = in.readUTF();
+                    Series series = history.gains.get("TOTAL".equals(name) ? TOTAL : Skill.valueOf(name));
+                    if (series == null)
+                    {
+                        throw new IOException("Unknown archived skill");
+                    }
+                    series.oldActive.read(in);
+                }
+            }
+            else if (timerFormat == -1)
+            {
+                // A pre-upgrade file can contain XP from already discarded sessions.
+                Archive.Snapshot saved = history.archive.snapshot();
+                long first = history.sessions.isEmpty() ? now : history.sessions.get(0).start;
+                history.missingTimers = saved.firstSeen() < first
+                    || saved.gained(TOTAL, Long.MIN_VALUE, Long.MAX_VALUE) > history.totalThrough(TOTAL, now);
+                if (history.missingTimers)
+                {
+                    long last = history.sessions.isEmpty() ? now : history.sessions.get(history.sessions.size() - 1).end;
+                    history.archivedThrough = last - 2 * Period.WEEK.millis - Period.HOUR.millis;
+                }
+            }
+            else
+            {
+                throw new IOException("Unsupported archived timers");
             }
         }
         history.prune(now);

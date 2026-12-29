@@ -115,7 +115,7 @@ final class SkillRow extends JButton
             + (trend.isEmpty() ? "" : "<br>" + trend + " vs previous " + period.label)
             + (left > 0 && rate > 0 ? "<br>" + estimate(left, rate) + " at this rate" : "")
             + (data.resetIn(period, skill) ? "<br>Since reset at " + AnalysisChart.time(data.resetAt(skill), "d MMM HH:mm:ss") : "")
-            + "<br>" + hint + "<br>Right-click to reset</html>");
+            + "<br>" + hint + (period == Period.ALL_TIME ? "" : "<br>Right-click to reset") + "</html>");
         getAccessibleContext().setAccessibleName(description + ", " + target + ", " + eta + ", " + trend + ", " + hint);
         int height = 43 + (compact ? 0 : 17) + (progress ? 23 : 0) + (expanded ? 0 : 4);
         if (getPreferredSize().height != height)

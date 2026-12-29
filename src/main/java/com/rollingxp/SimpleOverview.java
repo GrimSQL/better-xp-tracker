@@ -68,7 +68,7 @@ final class SimpleOverview extends JPanel
         period.setFont(FontManager.getRunescapeFont());
         period.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         period.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 22));
-        period.setToolTipText("Show all ten rolling periods");
+        period.setToolTipText("Show rolling periods and All time");
         period.addActionListener(e ->
         {
             periods.setVisible(!periods.isVisible());
@@ -134,7 +134,7 @@ final class SimpleOverview extends JPanel
 
     void update(History.Snapshot data, Period selected, boolean online, boolean idle, boolean colors)
     {
-        period.setText(selected == Period.HOUR ? "Last hour" : "Last " + selected.label);
+        period.setText(selected == Period.HOUR ? "Last hour" : selected.title());
         if (periods.isVisible())
         {
             rows.values().forEach(row -> row.update(data, selected, null, online, idle));
@@ -145,7 +145,7 @@ final class SimpleOverview extends JPanel
         for (int i = 0; i < top.length; i++)
         {
             top[i].update(data, selected, sorted[i], online, idle, colors);
-            SkillResetMenu.bind(top[i], data, sorted[i], reset);
+            SkillResetMenu.bind(top[i], data, sorted[i], selected == Period.ALL_TIME ? null : reset);
         }
         // A reset may drop the skill out of the top three immediately.
         profile = data.profile();
@@ -229,7 +229,7 @@ final class SimpleOverview extends JPanel
             String rate = timed ? AnalysisChart.number(hourly) + " XP/h" : "Waiting for timer";
             setToolTipText("<html>" + summary + "<br>" + rate
                 + (data.resetIn(period, skill) ? "<br>Since reset at " + AnalysisChart.time(data.resetAt(skill), "d MMM HH:mm:ss") : "")
-                + "<br>Click for chart, right-click to reset</html>");
+                + (period == Period.ALL_TIME ? "<br>Click for all recorded XP" : "<br>Click for chart, right-click to reset") + "</html>");
             getAccessibleContext().setAccessibleName(summary + ", " + rate + ", open chart");
         }
 
@@ -261,6 +261,7 @@ final class SimpleOverview extends JPanel
         private String rate;
         private Color accent;
         private boolean paused;
+        private boolean missingTimers;
         private History.Timeline timeline;
         private int cursor = -1;
 
@@ -291,6 +292,7 @@ final class SimpleOverview extends JPanel
             xp = data.gained(period, null);
             accent = SkillPalette.color(null, !colors);
             paused = idle && !data.running(null) && xp > 0;
+            missingTimers = online && data.missingTimers(period);
             long time = data.duration(period, null, online, idle);
             long hourly = data.rate(period, null, online, idle);
             rate = time > 0 ? SkillRow.compact(hourly) + " XP/h" : "";
@@ -306,8 +308,8 @@ final class SimpleOverview extends JPanel
             peak = 0;
             for (int i = 0; i < values.length; i++)
             {
-                long end = timeline.start + (i + 1) * period.intervalMillis;
-                values[i] = end < data.since ? -1 : timeline.rate(null, i, online, idle);
+                long end = timeline.boundary(i + 1);
+                values[i] = period != Period.ALL_TIME && end < data.since ? -1 : timeline.rate(null, i, online, idle);
                 peak = Math.max(peak, values[i]);
             }
         }
@@ -326,8 +328,8 @@ final class SimpleOverview extends JPanel
         {
             int i = intervalAt(event);
             if (i < 0) { return getToolTipText(); }
-            long step = timeline.period.intervalMillis;
-            long start = timeline.start + i * step;
+            long start = timeline.boundary(i);
+            long step = timeline.boundary(i + 1) - start;
             String fmt = step < 60000 ? "HH:mm:ss" : step >= Period.HOUR.millis ? "d MMM HH:mm" : "HH:mm";
             return "<html>" + AnalysisChart.time(start, fmt) + " - " + AnalysisChart.time(start + step, fmt)
                 + "<br>" + (values[i] < 0 ? "No timing data" : AnalysisChart.number(values[i]) + " XP/h")
@@ -349,7 +351,8 @@ final class SimpleOverview extends JPanel
                 g.setFont(FontManager.getRunescapeFont());
                 if (peak == 0)
                 {
-                    String text = xp == 0 ? "No XP in this period" : "Waiting for timer";
+                    String text = xp == 0 ? "No XP in this period"
+                        : missingTimers ? "Older timer data unavailable" : "Waiting for timer";
                     g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
                     g.drawString(text, (getWidth() - g.getFontMetrics().stringWidth(text)) / 2, 73);
                     return;

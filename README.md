@@ -1,6 +1,6 @@
 # Better XP Tracker
 
-Compare XP gained and XP per hour across ten moving windows, from 5 minutes to 7 days. The plugin runs alongside RuneLite's XP Tracker and keeps its own history.
+Compare XP gained and XP per hour across eleven moving windows from 5 minutes to 30 days, or choose All time. The plugin runs alongside RuneLite's XP Tracker and keeps its own history.
 
 ![Default overview](docs/simple.png) ![All rolling periods](docs/simple-periods.png)
 
@@ -10,11 +10,13 @@ The previews show simulated training in RuneLite's native look and feel.
 
 Open the gold stopwatch in the RuneLite sidebar. **Simple** shows XP gained and XP/h for Total and the three skills with the largest gains in the last hour. Each skill's hourly rate appears beneath its XP gain and uses its own timer. The thin line beneath a skill shows its share of total XP. Hover for exact values. Click the graph or a skill to open its analysis window.
 
-Click **Last hour** to compare all ten periods. Choose a row to update the graph and ranking. Click **Details** for the full tracker and **Simple** to return. Switching views keeps the selected period. RuneLite remembers the view you last chose.
+Click **Last hour** to compare all twelve periods. Choose a row to update the graph and ranking. Click **Details** for the full tracker and **Simple** to return. Switching views keeps the selected period. RuneLite remembers the view you last chose.
+
+**30 days** covers the most recent 30 days. **All time** covers all XP recorded by this plugin for this character, including past sessions. Its XP/h uses the selected timer mode starting when tracking began. Choose either period in the sidebar or the analysis window. All time has no previous period to compare.
 
 ### Starting a fresh measurement
 
-Right-click a skill in **Simple**, **Details** or the analysis window and choose **Reset** when you switch training methods. XP gained, XP/h and estimated actions for that skill start over across all ten periods. Each period still rolls forward as usual. The reset is saved for this character. Total XP, the full XP distribution, other skills, goals, history and records stay intact.
+Right-click a skill in **Simple**, **Details** or the analysis window and choose **Reset** when you switch training methods. XP gained, XP/h and estimated actions for that skill start over across all eleven rolling periods. All time always includes the full history. Each period still rolls forward as usual. The reset is saved for this character. Total XP, the full XP distribution, other skills, goals, history and records stay intact.
 
 Right-click the skill and choose **Undo reset** to show the full periods again, including XP earned since the reset. If the skill drops out of the top three, **Simple** offers an undo button for 15 seconds. You can also find the skill in **Details** or the analysis window.
 
@@ -45,7 +47,7 @@ Pick a skill from the dropdown to filter the table or click a skill row to open 
 
 ## Timers
 
-The last 5, 15 and 30 minutes, 1, 3, 6, 12 and 24 hours, and 3 and 7 days always follow real time. Gains expire individually as they leave each window. There is no midnight reset.
+The last 5, 15 and 30 minutes, 1, 3, 6, 12 and 24 hours, and 3, 7 and 30 days always follow real time. Gains expire individually as they leave each window. There is no midnight reset.
 
 | Logged-in time only | Auto-pause | Time used for XP/h |
 | --- | --- | --- |
@@ -61,7 +63,7 @@ Only XP changes observed in this client count. Login, world hops and profile swi
 
 The plugin stores history locally per RuneScape profile in `.runelite/plugin-data/better-xp-tracker/` using RuneLite's Filepath API. A save runs every minute and on logout, shutdown or disable. On first access, RuneLite moves an existing `.runelite/rolling-xp/` folder to the new location if the destination does not already exist. If both folders exist, the new one takes precedence and the old one remains untouched. For a backup, close RuneLite and copy the history folder before upgrading.
 
-Detailed gains are retained for 14 days plus one hour so the previous week can be compared and timers crossing its start can be calculated. The archive keeps 15-minute XP summaries and personal record curves beyond that period. Inactive profiles are pruned on reuse. If a history file cannot be read, the plugin leaves it alone and tracks in memory until restarted. No external service is required.
+Detailed gains are retained for 30 days plus one hour. Older charts use 15-minute XP summaries. The archive also keeps compact timing intervals so changing the auto-pause threshold recalculates long-term rates. If a previous version already discarded timing data, the affected logged-in rates show a dash. Real-time rates and the recorded XP are still available. Inactive profiles are pruned on reuse. If a history file cannot be read, the plugin leaves it alone and tracks in memory until restarted. No external service is required.
 
 ## Running and testing
 

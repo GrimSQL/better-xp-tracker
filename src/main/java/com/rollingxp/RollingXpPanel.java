@@ -305,7 +305,7 @@ final class RollingXpPanel extends PluginPanel
         live.add(chart);
         content.add(live);
         columns.sizeFor(prefs.compact(), prefs.trends());
-        columns.setToolTipText("Show or hide all ten rolling periods");
+        columns.setToolTipText("Show or hide rolling periods and All time");
         columns.getAccessibleContext().setAccessibleName("Time periods");
         columns.addActionListener(e -> toggle("periods", periods, columns));
         restoreSection("periods", periods, columns);
@@ -490,8 +490,7 @@ final class RollingXpPanel extends PluginPanel
             analysis.updateHistory(snapshot, playing, idle);
         }
         long age = snapshot.now - snapshot.since;
-        status.setText(warning != null ? warning : age < Period.WEEK.millis
-            ? "Tracking for " + duration(age) : "7 days of history");
+        status.setText(warning != null ? warning : "Tracking for " + duration(age));
         status.setForeground(warning != null ? Color.YELLOW : ColorScheme.LIGHT_GRAY_COLOR);
         status.setToolTipText(warning == null
             ? "Only XP observed on this device counts. Periods roll forward in real time."
@@ -504,7 +503,7 @@ final class RollingXpPanel extends PluginPanel
         }
         Skill focus = focus();
         boolean paused = idle && !snapshot.running(focus);
-        range.setText("Last " + selected.label);
+        range.setText(selected.title());
         double change = snapshot.trend(selected, focus, playing, idle);
         String delta = prefs.trends() && Double.isFinite(change) && !paused
             ? SkillRow.trendText(change) + "   " : "";
@@ -530,7 +529,7 @@ final class RollingXpPanel extends PluginPanel
         metric(gains, metricText(snapshot.gained(selected, focus)) + " XP", !distribution && !showRates, XpChart.GOLD);
         metric(rates, rate + " XP/h", !distribution && showRates, SkillPalette.color(focus, !prefs.colors()));
         metric(split, "Split", distribution, XpChart.GOLD);
-        detail.setText("Skills  /  Last " + selected.label);
+        detail.setText("Skills  /  " + selected.title());
         Skill[] sorted = skills.keySet().toArray(new Skill[0]);
         Arrays.sort(sorted, Comparator.comparing((Skill s) -> !pinned.contains(s))
             .thenComparing(Comparator.comparingLong((Skill s) -> snapshot.gained(selected, s)).reversed()));
@@ -557,7 +556,7 @@ final class RollingXpPanel extends PluginPanel
             row.setShowTrends(trends);
             row.setVirtualLevels(prefs.virtual());
             row.update(snapshot, selected, focus, playing, idle, pinned.contains(s), open, prefs.bars(), !prefs.colors(), goal);
-            SkillResetMenu.bind(row, snapshot, s, this::changeReset);
+            SkillResetMenu.bind(row, snapshot, s, selected == Period.ALL_TIME ? null : this::changeReset);
             if (open)
             {
                 SkillDetails extra = details.computeIfAbsent(s, k ->

@@ -44,6 +44,11 @@ public class HistoryTest
         assertTrue(zero.running(SMITHING));
         for (Period p : Period.values())
         {
+            if (p == ALL_TIME)
+            {
+                assertEquals(100, zero.gained(p, MINING));
+                continue;
+            }
             assertEquals(0, zero.gained(p, MINING));
             assertEquals(0, zero.duration(p, MINING, true, true));
             assertEquals(100, zero.fullXp(p, MINING));
@@ -134,10 +139,127 @@ public class HistoryTest
         assertEquals(125, tracker.snapshot(5).gained(HOUR, MINING));
     }
 
+    @Test public void allTimeSurvivesPruningAndRestartWithIndependentClocks() throws IOException
+    {
+        History h = new History();
+        h.sample(0, xp(100, 0));
+        idle(h, 0, 30_000);
+        h.sample(30_000, xp(25, 50));
+        idle(h, 30_000, 150_000);
+        h.sample(150_000, xp(10, 0));
+        idle(h, 150_000, 180_000);
+        h.disconnect();
+        long later = 5 * WEEK.millis;
+        h.sample(later, xp(20, 0));
+        idle(h, later, later + 20_000);
+        long now = later + 20_000;
+        h.reset(MINING, now, false);
+        for (int pass = 0; pass < 3; pass++)
+        {
+            History.Snapshot s = h.snapshot(now, 5);
+            assertEquals(205, s.gained(ALL_TIME, History.TOTAL));
+            assertEquals(155, s.gained(ALL_TIME, MINING));
+            assertEquals(0, s.gained(WEEK, MINING));
+            assertEquals(20, s.gained(WEEK, History.TOTAL));
+            assertEquals(200_000, s.duration(ALL_TIME, MINING, true, true));
+            assertEquals(150_000, s.duration(ALL_TIME, SMITHING, true, true));
+            assertEquals(200_000, s.duration(ALL_TIME, SMITHING, true, false));
+            assertEquals(now, s.duration(ALL_TIME, SMITHING, false, false));
+            assertEquals(2790, s.rate(ALL_TIME, MINING, true, true));
+            assertTrue(Double.isNaN(s.trend(ALL_TIME, MINING, true, true)));
+            AnalysisQuery.Result result = h.query(0, now, 60, true, true, true);
+            assertEquals(155, result.gained(MINING));
+            assertEquals(135, result.cumulative(MINING, 0));
+            assertEquals(2790, result.rate(MINING));
+            assertEquals(140_000, h.snapshot(now, 1).duration(ALL_TIME, MINING, true, true));
+            assertEquals(60_000, h.snapshot(now, 1).duration(ALL_TIME, SMITHING, true, true));
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            h.write(new java.io.DataOutputStream(bytes));
+            h = History.read(new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray())), now);
+            h.prune(now);
+        }
+    }
+
+    @Test public void allTimeKeepsOneContinuousSessionAcrossTheRetentionBoundary()
+    {
+        History h = new History();
+        for (int i = 0; i <= 30; i++)
+        {
+            h.sample(i * 10_000, xp(10, 0));
+        }
+        long later = MONTH.millis + HOUR.millis + 120_000;
+        h.prune(later);
+        History.Snapshot s = h.snapshot(later, 1);
+        assertEquals(310, s.gained(ALL_TIME, MINING));
+        assertEquals(300_000, s.duration(ALL_TIME, MINING, true, true));
+        assertEquals(300_000, s.duration(ALL_TIME, MINING, true, false));
+        assertEquals(155_000, h.query(145_000, 300_000, 10, true, true, true).duration(MINING));
+        h.prune(later + 200_000);
+        assertEquals(300_000, h.snapshot(later + 200_000, 5).duration(ALL_TIME, MINING, true, true));
+        assertEquals(310, h.snapshot(later + 200_000, 5).gained(ALL_TIME, MINING));
+    }
+
+    @Test public void monthDropsGainsIndividuallyAndKeepsThePreviousMonth()
+    {
+        History h = new History();
+        h.sample(0, xp(0, 0));
+        h.sample(1000, xp(70, 0));
+        h.sample(6000, xp(0, 0));
+        h.sample(MONTH.millis, xp(30, 0));
+        h.sample(MONTH.millis + 1, xp(15, 0));
+        h.sample(MONTH.millis + 5000, xp(0, 0));
+        long now = 2 * MONTH.millis;
+        h.sample(now, xp(20, 0));
+        h.prune(now);
+        History.Snapshot s = h.snapshot(now, 5);
+        assertEquals(35, s.gained(MONTH, MINING));
+        assertEquals(100, s.previousTimeline(MONTH).gained(MINING, MONTH.intervals - 1));
+        assertEquals(135, s.gained(ALL_TIME, MINING));
+        assertEquals(10_000, s.duration(ALL_TIME, MINING, true, true));
+        assertEquals(5000, s.duration(MONTH, MINING, true, true));
+        assertEquals(20, h.snapshot(now + 1, 5).gained(MONTH, MINING));
+    }
+
+    @Test public void upgradeReadsPreTimerFilesWithoutInventingMissingTime() throws IOException
+    {
+        History h = new History();
+        h.sample(0, xp(100, 0));
+        h.sample(5000, xp(0, 0));
+        for (boolean old : new boolean[]{false, true})
+        {
+            long now = old ? 2 * MONTH.millis : 5000;
+            if (old)
+            {
+                h.sample(now, xp(25, 0));
+                h.prune(now);
+            }
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            h.write(new java.io.DataOutputStream(bytes));
+            // Version 1.2.1 ended immediately after the XP archive.
+            java.io.DataInputStream in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+            assertEquals("RollingXP2", in.readUTF());
+            in.skipBytes(in.readInt() * 16);
+            for (int i = in.readInt(); i > 0; i--)
+            {
+                in.readUTF();
+                in.skipBytes(in.readInt() * 16);
+            }
+            Archive.read(in, (skill, time) -> 0);
+            byte[] legacy = java.util.Arrays.copyOf(bytes.toByteArray(), bytes.size() - in.available());
+            History loaded = History.read(new java.io.DataInputStream(new java.io.ByteArrayInputStream(legacy)), now);
+            History.Snapshot s = loaded.snapshot(now, 5);
+            assertEquals(old ? 125 : 100, s.gained(ALL_TIME, MINING));
+            assertEquals(old, s.missingTimers(ALL_TIME));
+            assertEquals(old ? 0 : 5000, s.duration(ALL_TIME, MINING, true, true));
+            assertEquals(now, s.duration(ALL_TIME, MINING, false, false));
+        }
+    }
+
     @Test public void exactRollingBoundaries()
     {
         for (Period p : Period.values())
         {
+            if (p == ALL_TIME) { continue; }
             History history = new History();
             history.sample(1, xp(100, 50));
             history.sample(2, xp(20, 0));
@@ -205,7 +327,7 @@ public class HistoryTest
         for (Period p : Period.values())
         {
             History.Timeline timeline = s.timeline(p);
-            assertEquals(now, timeline.start + p.intervals * p.intervalMillis);
+            assertEquals(now, timeline.boundary(p.intervals));
             for (Skill skill : new Skill[]{MINING, SMITHING, AGILITY, History.TOTAL})
             {
                 for (int i = 0; i < p.intervals; i++)

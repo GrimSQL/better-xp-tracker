@@ -11,7 +11,14 @@ public enum Period
     HALF_DAY("12 hours", 720, 24),
     DAY("24 hours", 1440, 24),
     THREE_DAYS("3 days", 4320, 36),
-    WEEK("7 days", 10080, 28);
+    WEEK("7 days", 10080, 28),
+    MONTH("30 days", 43200),
+    ALL_TIME("All time", 0);
+
+    String title()
+    {
+        return this == ALL_TIME ? label : "Last " + label;
+    }
 
     final String label;
     final long millis;

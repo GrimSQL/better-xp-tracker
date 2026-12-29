@@ -35,6 +35,7 @@ public class AnalysisPanelTest
         int[] gains = new int[Skill.values().length];
         gains[Skill.FISHING.ordinal()] = 12345;
         h.sample(NOW - 90 * Period.DAY.millis, gains);
+        h.sample(NOW - 90 * Period.DAY.millis + 10_000, new int[Skill.values().length]);
         for (int t = 0; t <= 7200; t += 10)
         {
             gains = new int[Skill.values().length];
@@ -115,8 +116,8 @@ public class AnalysisPanelTest
             History h = new History();
             h.sample(NOW - 10000, new int[Skill.values().length]);
             List<Runnable> replies = new ArrayList<>();
-            AnalysisPanel panel = new AnalysisPanel(new SkillIconManager(), (a, b, n, online, pause, done) ->
-                replies.add(() -> done.accept(h.query(a, b, n, online, pause))));
+            AnalysisPanel panel = new AnalysisPanel(new SkillIconManager(), (a, b, n, online, pause, lifetime, done) ->
+                replies.add(() -> done.accept(h.query(a, b, n, online, pause, lifetime))));
             panel.updateHistory(h.snapshot(NOW, 5), true, true);
             panel.select(Period.WEEK, null);
             find(panel, JCheckBox.class, c -> "Compare previous".equals(c.getText())).doClick(0);
@@ -153,9 +154,9 @@ public class AnalysisPanelTest
             assertTrue(RuneLiteLAF.setup());
             History h = demo();
             List<AnalysisQuery.Result> calls = new ArrayList<>();
-            AnalysisPanel panel = new AnalysisPanel(new SkillIconManager(), (a, b, n, online, pause, done) ->
+            AnalysisPanel panel = new AnalysisPanel(new SkillIconManager(), (a, b, n, online, pause, lifetime, done) ->
             {
-                AnalysisQuery.Result result = h.query(a, b, n, online, pause);
+                AnalysisQuery.Result result = h.query(a, b, n, online, pause, lifetime);
                 calls.add(result);
                 done.accept(result);
             });
@@ -191,6 +192,41 @@ public class AnalysisPanelTest
     }
 
     @Test
+    public void allTimeAndMonthIncludeOnlyTheirOwnHistory() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            History h = demo();
+            h.prune(NOW);
+            List<AnalysisQuery.Result> calls = new ArrayList<>();
+            AnalysisPanel panel = new AnalysisPanel(new SkillIconManager(), (a, b, n, online, pause, lifetime, done) ->
+            {
+                AnalysisQuery.Result result = h.query(a, b, n, online, pause, lifetime);
+                calls.add(result);
+                done.accept(result);
+            });
+            panel.updateHistory(h.snapshot(NOW, 5), true, true);
+            panel.select(Period.MONTH, Skill.FISHING);
+            assertEquals(0, calls.get(calls.size() - 1).gained(Skill.FISHING));
+            JCheckBox compare = find(panel, JCheckBox.class, c -> "Compare previous".equals(c.getText()));
+            compare.doClick(0);
+            panel.select(Period.ALL_TIME, Skill.FISHING);
+            assertFalse(compare.isEnabled());
+            assertEquals(12345, calls.get(calls.size() - 1).gained(Skill.FISHING));
+            assertEquals(10_000, calls.get(calls.size() - 1).duration(Skill.FISHING));
+            render(panel, "lifetime", 900, 600);
+            find(panel, JButton.class, b -> "Zoom in".equals(b.getText())).doClick(0);
+            assertEquals(45 * Period.DAY.millis, NOW - calls.get(calls.size() - 1).start);
+            find(panel, JButton.class, b -> "Reset".equals(b.getText())).doClick(0);
+            assertEquals(12345, calls.get(calls.size() - 1).gained(Skill.FISHING));
+            panel.select(Period.MONTH, Skill.STRENGTH);
+            assertTrue(compare.isEnabled());
+            render(panel, "month", 900, 600);
+        });
+    }
+
+    @Test
     public void analysisAndArchive() throws Exception
     {
         SwingUtilities.invokeAndWait(() ->
@@ -198,9 +234,9 @@ public class AnalysisPanelTest
             assertTrue(RuneLiteLAF.setup());
             History history = demo();
             List<AnalysisQuery.Result> calls = new ArrayList<>();
-            AnalysisPanel panel = new AnalysisPanel(new SkillIconManager(), (a, b, n, online, pause, done) ->
+            AnalysisPanel panel = new AnalysisPanel(new SkillIconManager(), (a, b, n, online, pause, lifetime, done) ->
             {
-                AnalysisQuery.Result result = history.query(a, b, n, online, pause);
+                AnalysisQuery.Result result = history.query(a, b, n, online, pause, lifetime);
                 calls.add(result);
                 done.accept(result);
             });

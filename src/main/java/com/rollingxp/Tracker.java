@@ -95,9 +95,9 @@ final class Tracker
         return snapshot;
     }
 
-    AnalysisQuery.Result query(String key, long start, long end, int bins, boolean online, boolean pause)
+    AnalysisQuery.Result query(String key, long start, long end, int bins, boolean online, boolean pause, boolean lifetime)
     {
-        return previous == null || !profile.equals(key) ? null : history.query(start, end, bins, online, pause);
+        return previous == null || !profile.equals(key) ? null : history.query(start, end, bins, online, pause, lifetime);
     }
 
     String warning()

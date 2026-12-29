@@ -98,14 +98,14 @@ final class AnalysisPanel extends JPanel
             period.addItem(p.label);
         }
         period.setSelectedIndex(Period.HOUR.ordinal());
-        setup(period, "Rolling period", 106);
+        setup(period, "Period", 106);
         setup(metric, "Chart type", 135);
         period.addActionListener(e -> reset());
         metric.addActionListener(e -> display());
         compare.setFont(FontManager.getRunescapeFont());
         compare.setToolTipText("Show the equally long period immediately before this one");
         compare.addActionListener(e -> refresh());
-        filters.add(label("Last"));
+        filters.add(label("Period"));
         filters.add(period);
         filters.add(metric);
         filters.add(compare);
@@ -162,7 +162,7 @@ final class AnalysisPanel extends JPanel
         row.setPreferredSize(new Dimension(0, 29));
         JCheckBox toggle = new JCheckBox();
         toggle.setOpaque(false);
-        toggle.setToolTipText("Toggle " + name(skill) + " on the chart" + (skill == null ? "" : ". Right-click to reset."));
+        toggle.setToolTipText("Toggle " + name(skill) + " on the chart");
         toggle.getAccessibleContext().setAccessibleName(name(skill));
         toggle.addActionListener(e ->
         {
@@ -254,9 +254,14 @@ final class AnalysisPanel extends JPanel
         }
     }
 
+    private boolean lifetime()
+    {
+        return period.getSelectedIndex() == Period.ALL_TIME.ordinal();
+    }
+
     private long window()
     {
-        return Period.values()[period.getSelectedIndex()].millis;
+        return lifetime() ? Math.max(1, data.now - data.firstSeen()) : Period.values()[period.getSelectedIndex()].millis;
     }
 
     private void reset()
@@ -267,9 +272,10 @@ final class AnalysisPanel extends JPanel
 
     private void zoom(double factor)
     {
-        long span = Math.min(Period.WEEK.millis, Math.max(1000, Math.round((end - start) * factor)));
+        long limit = lifetime() ? window() : Period.MONTH.millis;
+        long span = Math.min(limit, Math.max(1000, Math.round((end - start) * factor)));
         long center = (end + start) / 2;
-        long to = custom ? Math.min(data.now, Math.max(data.now - Period.WEEK.millis + span, center + span / 2)) : end;
+        long to = custom ? Math.min(data.now, Math.max(data.now - limit + span, center + span / 2)) : end;
         selectRange(to - span, to);
     }
 
@@ -303,15 +309,16 @@ final class AnalysisPanel extends JPanel
         int bins = custom ? (int) Math.min(60, Math.max(1, span / 1000))
             : span >= Period.HALF_DAY.millis ? 3 * Period.values()[period.getSelectedIndex()].intervals
             : 2 * Period.values()[period.getSelectedIndex()].intervals;
-        query.request(start, end, bins, online, pause, result ->
+        compare.setEnabled(!lifetime());
+        query.request(start, end, bins, online, pause, lifetime(), result ->
         {
             if (revision != generation)
             {
                 return;
             }
-            if (compare.isSelected() && result.start - span >= data.since)
+            if (!lifetime() && compare.isSelected() && result.start - span >= data.since)
             {
-                query.request(result.start - span, result.start, bins, online, pause, old ->
+                query.request(result.start - span, result.start, bins, online, pause, false, old ->
                 {
                     if (revision == generation)
                     {
@@ -336,15 +343,15 @@ final class AnalysisPanel extends JPanel
         ((CardLayout) body.getLayout()).show(body, split ? "distribution" : "chart");
         live.setEnabled(custom && data != null);
         shrink.setEnabled(!split && data != null && end - start > 1000);
-        expand.setEnabled(!split && data != null && end - start < Period.WEEK.millis);
+        expand.setEnabled(!split && data != null && end - start < (lifetime() ? window() : Period.MONTH.millis));
         if (current == null)
         {
             return;
         }
         String pattern = current.end - current.start < 60000 ? "d MMM HH:mm:ss.SSS" : "d MMM yyyy HH:mm:ss";
-        String dates = (custom ? "Selection    " : "Last " + period.getSelectedItem() + "    ")
+        String dates = (custom ? "Selection    " : Period.values()[period.getSelectedIndex()].title() + "    ")
             + time(current.start, pattern) + " - " + time(current.end, pattern);
-        boolean missing = compare.isSelected() && current.start - (current.end - current.start) < data.since;
+        boolean missing = !lifetime() && compare.isSelected() && current.start - (current.end - current.start) < data.since;
         if (split)
         {
             distribution.showData(dates + (missing ? "    Previous period unavailable" : ""), current, previous, colors);
@@ -359,7 +366,7 @@ final class AnalysisPanel extends JPanel
             Skill skill = order.get(i);
             JCheckBox toggle = toggles.get(skill);
             JComponent row = (JComponent) toggle.getParent();
-            SkillResetMenu.bind(row, data, skill, resetHandler);
+            SkillResetMenu.bind(row, data, skill, lifetime() ? null : resetHandler);
             if (choices.getComponent(i) != row)
             {
                 choices.setComponentZOrder(row, i);
@@ -370,7 +377,7 @@ final class AnalysisPanel extends JPanel
             amount.setForeground(toggle.isSelected() ? color(skill) : ColorScheme.LIGHT_GRAY_COLOR);
             row.setBackground(toggle.isSelected() ? new Color(0x343434) : ColorScheme.DARKER_GRAY_COLOR);
             row.setToolTipText(name(skill) + "   " + number(current.gained(skill)) + " XP   "
-                + number(current.rate(skill)) + " XP/h");
+                + number(current.rate(skill)) + " XP/h" + (skill == null || lifetime() ? "" : ". Right-click to reset."));
             amount.setToolTipText(row.getToolTipText());
         }
         choices.revalidate();
@@ -390,7 +397,7 @@ final class AnalysisPanel extends JPanel
         }
         range.setText(dates);
         summary.setForeground(color(focus));
-        long reset = data.resetAt(focus);
+        long reset = lifetime() ? Long.MIN_VALUE : data.resetAt(focus);
         summary.setText(name(focus) + "    " + stats(current, focus)
             + (reset > current.start ? "    Reset " + time(reset, "d MMM HH:mm:ss") : ""));
         boolean rebased = previous != null && reset > previous.start;
@@ -442,7 +449,7 @@ final class AnalysisPanel extends JPanel
         for (int i = 0; i < values.length; i++)
         {
             long right = result.start + (result.end - result.start) * (i + 1) / values.length;
-            values[i] = right < data.since || right <= data.resetAt(skill) ? -1
+            values[i] = !lifetime() && (right < data.since || right <= data.resetAt(skill)) ? -1
                 : rates ? result.rate(skill, i) : result.cumulative(skill, i);
         }
         return new AnalysisChart.Line((old ? "Prev. " : "") + name(skill), color(skill), values,
