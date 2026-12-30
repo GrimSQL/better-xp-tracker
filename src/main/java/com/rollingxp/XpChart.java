@@ -40,6 +40,8 @@ final class XpChart extends JButton
     private History.Timeline previous;
     private Map<Skill, Icon> icons = Collections.emptyMap();
     private XpChartDistribution shares;
+    private boolean frozen;
+    private String endLabel = "Now";
     private boolean distribution;
     private boolean compare;
     private boolean skillColors = true;
@@ -142,6 +144,11 @@ final class XpChart extends JButton
         icons = images;
     }
 
+    void setFrozen(boolean frozen)
+    {
+        this.frozen = frozen;
+    }
+
     void setOptions(boolean distribution, boolean compare, boolean skillColors, boolean animations)
     {
         this.distribution = distribution;
@@ -156,6 +163,7 @@ final class XpChart extends JButton
 
     void showData(History.Snapshot data, Period period, Skill skill, boolean playing, boolean idle, boolean rates)
     {
+        endLabel = frozen ? AnalysisChart.time(data.now, "HH:mm") : "Now";
         if (timeline == null || timeline.period != period || this.skill != skill || this.rates != rates
             || distribution != (shares != null))
         {
@@ -476,10 +484,10 @@ final class XpChart extends JButton
         }
         String left = timeline.period == Period.ALL_TIME ? AnalysisChart.time(timeline.start, "d MMM") : timeline.period.label + " ago";
         String step = stepLabel();
-        int last = right - fm.stringWidth("Now");
+        int last = right - fm.stringWidth(endLabel);
         g.setColor(ColorScheme.LIGHT_GRAY_COLOR);
         g.drawString(left, 7, bottom + 16);
-        g.drawString("Now", last, bottom + 16);
+        g.drawString(endLabel, last, bottom + 16);
         int start = 7 + fm.stringWidth(left);
         if (compare && timeline.period != Period.ALL_TIME)
         {

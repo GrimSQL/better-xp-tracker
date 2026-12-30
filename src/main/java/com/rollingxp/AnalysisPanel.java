@@ -45,7 +45,7 @@ final class AnalysisPanel extends JPanel
     private final JCheckBox compare = new JCheckBox("Compare previous");
     private final JButton expand = button("Zoom out", "Double the visible time span", () -> zoom(2));
     private final JButton shrink = button("Zoom in", "Halve the visible time span", () -> zoom(0.5));
-    private final JButton live = button("Reset", "Return to the live rolling period", this::reset);
+    private final JButton live = button("Reset", "Return to the full rolling period", this::reset);
     private final JLabel range = heading("");
     private final JLabel summary = heading("");
     private final JLabel detail = label("");
@@ -150,7 +150,11 @@ final class AnalysisPanel extends JPanel
 
     void setResetHandler(SkillResetMenu.Handler handler)
     {
-        resetHandler = handler;
+        if (resetHandler != handler)
+        {
+            resetHandler = handler;
+            display();
+        }
     }
 
     private void addSkill(SkillIconManager icons, Skill skill)
@@ -377,7 +381,7 @@ final class AnalysisPanel extends JPanel
             amount.setForeground(toggle.isSelected() ? color(skill) : ColorScheme.LIGHT_GRAY_COLOR);
             row.setBackground(toggle.isSelected() ? new Color(0x343434) : ColorScheme.DARKER_GRAY_COLOR);
             row.setToolTipText(name(skill) + "   " + number(current.gained(skill)) + " XP   "
-                + number(current.rate(skill)) + " XP/h" + (skill == null || lifetime() ? "" : ". Right-click to reset."));
+                + number(current.rate(skill)) + " XP/h" + (skill == null || lifetime() || resetHandler == null ? "" : ". Right-click to reset."));
             amount.setToolTipText(row.getToolTipText());
         }
         choices.revalidate();
@@ -403,7 +407,7 @@ final class AnalysisPanel extends JPanel
         boolean rebased = previous != null && reset > previous.start;
         detail.setText(rebased ? "Comparison needs two full periods since the reset."
             : missing ? "Not enough history for the previous period"
-            : previous == null ? "Drag across the chart to measure a shorter span. Reset returns to live data."
+            : previous == null ? "Drag across the chart to measure a shorter span. Reset restores the full period."
             : "Previous    " + stats(previous, focus));
         detail.setToolTipText(previous == null || rebased ? null : time(previous.start, pattern) + " - " + time(previous.end, pattern));
         long interval = (current.end - current.start) / current.bins;

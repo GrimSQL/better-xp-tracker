@@ -459,6 +459,84 @@ public class HistoryTest
         assertEquals(100, reloaded.snapshot(5).gained(HOUR, MINING));
     }
 
+    @Test public void offlineViewRestoresLastProfileAtItsOwnTimeAndCannotChangeHistory() throws Exception
+    {
+        Tracker tracker = temporaryTracker();
+        tracker.restore();
+        assertNull(tracker.snapshot(5));
+        tracker.tick("other", 0, xp(1000, 0));
+        tracker.tick("other", 600, xp(1200, 0));
+        tracker.tick("main", 1000, xp(1000, 1000));
+        tracker.tick("main", 2000, xp(1100, 1000));
+        tracker.tick("main", 5000, xp(1100, 1000));
+        History.Snapshot live = tracker.snapshot(5);
+        tracker.disconnect();
+        for (int i = 0; i < 2; i++)
+        {
+            History.Snapshot frozen = tracker.snapshot(5);
+            assertEquals("main", frozen.profile());
+            assertEquals(5000, frozen.now);
+            assertEquals(1100, frozen.currentXp(MINING));
+            assertTrue(frozen.running(MINING));
+            assertEquals(100, frozen.gained(FIVE_MINUTES, MINING));
+            assertEquals(live.rate(HOUR, MINING, true, true), frozen.rate(HOUR, MINING, true, true));
+            assertFalse(tracker.reset("main", MINING, false));
+            assertNull(tracker.query("other", 0, 5000, 5, true, true, false));
+            assertEquals(100, tracker.query("main", 0, 5000, 5, true, true, false).gained(MINING));
+            tracker = temporaryTracker();
+            tracker.restore();
+        }
+        tracker.tick("main", MONTH.millis * 2, xp(123456, 0));
+        assertEquals(0, tracker.snapshot(5).gained(HOUR, MINING));
+        assertEquals(100, tracker.snapshot(5).gained(ALL_TIME, MINING));
+        tracker.tick("other", MONTH.millis * 2 + 600, xp(2000, 0));
+        assertEquals(200, tracker.snapshot(5).gained(ALL_TIME, MINING));
+    }
+
+    @Test public void brokenPreviewCannotOverwriteHistory() throws Exception
+    {
+        Tracker tracker = temporaryTracker();
+        tracker.tick("main", 0, xp(100, 0));
+        tracker.tick("main", 1000, xp(150, 0));
+        tracker.disconnect();
+        Files.write(temp.getRoot().toPath().resolve("last-session"), new byte[]{1, 2});
+        Tracker restart = temporaryTracker();
+        restart.restore();
+        assertNull(restart.snapshot(5));
+        restart.tick("main", 2000, xp(150, 0));
+        assertEquals(50, restart.snapshot(5).gained(HOUR, MINING));
+    }
+
+    @Test public void transientZeroDuringHopDoesNotReplayEarlierXp()
+    {
+        Tracker tracker = temporaryTracker();
+        tracker.tick("main", 1000, xp(8000000, 300));
+        tracker.disconnect();
+        tracker.tick("main", 2000, xp(0, 300));
+        tracker.tick("main", 2600, xp(8000000, 310));
+        tracker.tick("main", 3200, xp(0, 320));
+        tracker.tick("main", 3800, xp(8000000, 330));
+        tracker.tick("main", 4400, xp(8000100, 340));
+        assertEquals(100, tracker.snapshot(5).gained(ALL_TIME, MINING));
+        assertEquals(40, tracker.snapshot(5).gained(ALL_TIME, SMITHING));
+        tracker.tick("other", 5000, xp(0, 0));
+        tracker.tick("other", 5600, xp(50, 0));
+        assertEquals(50, tracker.snapshot(5).gained(ALL_TIME, MINING));
+    }
+
+    @Test public void delayedLoginSyncDoesNotCountAsTraining()
+    {
+        Tracker tracker = temporaryTracker();
+        tracker.tick("main", 1000, xp(1000, 1000));
+        tracker.tick("main", 1600, xp(150001000, 150001000));
+        tracker.tick("main", 2200, xp(150001100, 150001000));
+        assertEquals(100, tracker.snapshot(5).gained(ALL_TIME, History.TOTAL));
+        tracker.disconnect();
+        tracker.tick("main", 5000, xp(1000, 1000));
+        tracker.tick("main", 5600, xp(10001000, 501000));
+        assertEquals(500100, tracker.snapshot(5).gained(ALL_TIME, History.TOTAL));
+    }
+
     @Test public void logoutAndWorldHopDoNotCountOfflineTimeOrXp()
     {
         Tracker tracker = temporaryTracker();
@@ -524,7 +602,7 @@ public class HistoryTest
         Tracker tracker = temporaryTracker();
         tracker.tick("main", 0, xp(0, 0));
         tracker.disconnect();
-        Path file = temp.getRoot().listFiles()[0].toPath();
+        Path file = temp.getRoot().listFiles((dir, name) -> name.endsWith(".bin"))[0].toPath();
         byte[] bad = {1, 2, 3};
         Files.write(file, bad);
         tracker = temporaryTracker();

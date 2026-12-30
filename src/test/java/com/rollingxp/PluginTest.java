@@ -6,14 +6,17 @@ import java.io.DataOutputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumSet;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
+import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Skill;
+import net.runelite.api.WorldType;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.RuneLite;
@@ -82,6 +85,8 @@ public class PluginTest
         }
         when(config.getRSProfileKey()).thenReturn(profile);
         when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+        when(client.getWorldType()).thenReturn(EnumSet.noneOf(WorldType.class));
+        when(client.getSkillExperience(Skill.HITPOINTS)).thenReturn(1154);
         when(client.getSkillExperience(Skill.AGILITY)).thenReturn(1000, 1100, 9000, 9025);
         doAnswer(call ->
         {
@@ -124,21 +129,86 @@ public class PluginTest
         GameStateChanged logout = new GameStateChanged();
         logout.setGameState(GameState.LOGIN_SCREEN);
         bus.post(logout);
-        SwingUtilities.invokeAndWait(() -> assertNull(panel.profile()));
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertEquals(profile, panel.profile());
+            JLabel status = (JLabel) panel.getComponent(0);
+            assertTrue(status.getText().startsWith("Offline"));
+            assertTrue(PanelTest.named(panel, "Total chart").getToolTipText().contains("175 XP"));
+        });
+        for (WorldType blocked : new WorldType[]{WorldType.PVP_ARENA, WorldType.BETA_WORLD,
+            WorldType.NOSAVE_MODE, WorldType.TOURNAMENT_WORLD, WorldType.QUEST_SPEEDRUNNING})
+        {
+            when(client.getWorldType()).thenReturn(EnumSet.of(blocked));
+            when(config.getRSProfileKey()).thenReturn("temporary");
+            bus.post(new GameTick());
+            bus.post(new GameTick());
+            bus.post(new GameTick());
+            SwingUtilities.invokeAndWait(() ->
+            {
+                assertEquals(profile, panel.profile());
+                assertTrue(((JLabel) panel.getComponent(0)).getText().startsWith("Paused"));
+                assertTrue(PanelTest.named(panel, "Total chart").getToolTipText().contains("175 XP"));
+            });
+        }
+        verify(client, times(4)).getSkillExperience(Skill.AGILITY);
+        when(client.getWorldType()).thenReturn(EnumSet.of(WorldType.PVP));
+        when(config.getRSProfileKey()).thenReturn(profile);
+        when(client.getSkillExperience(Skill.AGILITY)).thenReturn(100000, 100010);
+        bus.post(new GameTick());
+        bus.post(new GameTick());
+        bus.post(new GameTick());
+        SwingUtilities.invokeAndWait(() -> assertTrue(PanelTest.named(panel, "Total chart").getToolTipText().contains("185 XP")));
+        // Switch to separate RuneLite profiles without a HOPPING event.
+        for (WorldType type : new WorldType[]{WorldType.SEASONAL, WorldType.DEADMAN})
+        {
+            when(client.getWorldType()).thenReturn(EnumSet.of(type));
+            when(config.getRSProfileKey()).thenReturn(type.name());
+            when(client.getSkillExperience(Skill.AGILITY)).thenReturn(0, 80);
+            bus.post(new GameTick());
+            bus.post(new GameTick());
+            bus.post(new GameTick());
+            SwingUtilities.invokeAndWait(() ->
+            {
+                assertEquals(type.name(), panel.profile());
+                assertTrue(PanelTest.named(panel, "Total chart").getToolTipText().contains("80 XP"));
+            });
+        }
+        when(client.getWorldType()).thenReturn(EnumSet.of(WorldType.MEMBERS));
+        when(config.getRSProfileKey()).thenReturn(profile);
+        when(client.getSkillExperience(Skill.AGILITY)).thenReturn(100010);
+        bus.post(new GameTick());
+        bus.post(new GameTick());
+        SwingUtilities.invokeAndWait(() -> assertTrue(PanelTest.named(panel, "Total chart").getToolTipText().contains("185 XP")));
+        when(client.getWorld()).thenReturn(321);
+        when(client.getSkillExperience(Skill.AGILITY)).thenReturn(0, 0, 8000000, 8000100);
+        when(client.getSkillExperience(Skill.HITPOINTS)).thenReturn(0, 0, 1154, 1154);
+        for (int i = 0; i < 5; i++)
+        {
+            bus.post(new GameTick());
+        }
+        SwingUtilities.invokeAndWait(() -> assertTrue(PanelTest.named(panel, "Total chart").getToolTipText().contains("285 XP")));
+        bus.post(logout);
         bus.unregister(plugin);
         SwingUtilities.invokeAndWait(plugin::shutDown);
         verify(toolbar).removeNavigation(added.getValue());
-        verify(client, times(4)).getSkillExperience(Skill.AGILITY);
+        verify(client, times(15)).getSkillExperience(Skill.AGILITY);
         assertFalse(Files.exists(legacy));
         Path file = directory.resolve(filename);
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file))))
         {
             long now = System.currentTimeMillis();
             History.Snapshot snapshot = History.read(in, now).snapshot(now, 5);
-            assertEquals(0, snapshot.gained(Period.HOUR, Skill.AGILITY));
-            assertEquals(175, snapshot.fullXp(Period.HOUR, Skill.AGILITY));
-            assertEquals(175, snapshot.gained(Period.HOUR, History.TOTAL));
+            assertEquals(110, snapshot.gained(Period.HOUR, Skill.AGILITY));
+            assertEquals(285, snapshot.fullXp(Period.HOUR, Skill.AGILITY));
+            assertEquals(285, snapshot.gained(Period.HOUR, History.TOTAL));
+        }
+        for (WorldType type : new WorldType[]{WorldType.SEASONAL, WorldType.DEADMAN})
+        {
+            Files.delete(directory.resolve(java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                type.name().getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".bin"));
         }
         Files.delete(file);
+        Files.delete(directory.resolve("last-session"));
     }
 }

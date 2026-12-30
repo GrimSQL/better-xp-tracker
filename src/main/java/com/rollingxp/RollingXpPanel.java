@@ -96,6 +96,9 @@ final class RollingXpPanel extends PluginPanel
     private History.Snapshot snapshot;
     private SkillResetMenu.Handler resetHandler;
     private String warning;
+    private String pauseReason;
+    private boolean profileLoaded;
+    private final SkillResetMenu.Handler resetAction = this::changeReset;
 
     RollingXpPanel(SkillIconManager icons, ConfigManager config)
     {
@@ -131,6 +134,7 @@ final class RollingXpPanel extends PluginPanel
         content.setOpaque(false);
         content.setAlignmentX(LEFT_ALIGNMENT);
         line(this, status, 19);
+        status.setName("Tracking status");
         add(content);
         status.setFont(FontManager.getRunescapeSmallFont());
         content.add(overview);
@@ -180,7 +184,7 @@ final class RollingXpPanel extends PluginPanel
                 return;
             }
             Skill focus = focus();
-            if (profile() != null && profile().equals(config.getRSProfileKey()))
+            if (pauseReason == null && profile() != null && profile().equals(config.getRSProfileKey()))
             {
                 config.setRSProfileConfiguration(GROUP, "lastSkill", focus == null ? "TOTAL" : focus.name());
             }
@@ -379,7 +383,7 @@ final class RollingXpPanel extends PluginPanel
 
     private void pin(Skill s)
     {
-        if (profile() == null || !profile().equals(config.getRSProfileKey()))
+        if (pauseReason != null || profile() == null || !profile().equals(config.getRSProfileKey()))
         {
             return;
         }
@@ -394,6 +398,10 @@ final class RollingXpPanel extends PluginPanel
 
     private void editGoal(Skill selectedSkill)
     {
+        if (pauseReason != null)
+        {
+            return;
+        }
         if (!overview.isVisible())
         {
             overview.setVisible(true);
@@ -429,7 +437,13 @@ final class RollingXpPanel extends PluginPanel
 
     void updateHistory(History.Snapshot data, String message)
     {
-        if (data == null || snapshot == null || !Objects.equals(profile(), data.profile()))
+        updateHistory(data, message, null);
+    }
+
+    void updateHistory(History.Snapshot data, String message, String pauseReason)
+    {
+        boolean changed = data == null || snapshot == null || !Objects.equals(profile(), data.profile());
+        if (changed)
         {
             closeAnalysis();
             simple.closePeriods();
@@ -437,10 +451,17 @@ final class RollingXpPanel extends PluginPanel
             expanded.clear();
             goals.setVisible(false);
             goalButton.setText("Goals");
+            selected = prefs.period();
+            profileLoaded = false;
+        }
+        boolean available = !profileLoaded && data != null && data.profile() != null && data.profile().equals(config.getRSProfileKey());
+        if (changed || available)
+        {
             loading = true;
             String selectedName = "Total";
-            if (data != null && data.profile() != null && data.profile().equals(config.getRSProfileKey()))
+            if (available)
             {
+                profileLoaded = true;
                 String saved = config.getRSProfileConfiguration(GROUP, "pinned");
                 String previous = config.getRSProfileConfiguration(GROUP, "lastSkill");
                 for (Skill s : Skill.values())
@@ -456,13 +477,20 @@ final class RollingXpPanel extends PluginPanel
                 }
             }
             skill.setSelectedItem(selectedName);
-            selected = prefs.period();
             loading = false;
+        }
+        this.pauseReason = pauseReason;
+        goalButton.setEnabled(pauseReason == null);
+        goals.setReadOnly(pauseReason != null);
+        if (pauseReason != null)
+        {
+            goals.setVisible(false);
+            goalButton.setText("Goals");
         }
         snapshot = data;
         warning = message;
         settings.setVisible(data != null);
-        status.setVisible(data == null || message != null);
+        status.setVisible(data == null || message != null || pauseReason != null);
         if (data == null)
         {
             goals.updateHistory(null, selected, online.isSelected(), pause.isSelected());
@@ -476,15 +504,41 @@ final class RollingXpPanel extends PluginPanel
         simple.fitList(height - getInsets().top - getInsets().bottom - (status.isVisible() ? 19 : 0));
     }
 
+    private void updateStatus()
+    {
+        String text = snapshot == null ? "Log in to track XP." : "Tracking for " + duration(snapshot.now - snapshot.since);
+        String tip = null;
+        if (pauseReason != null)
+        {
+            boolean offline = "Offline".equals(pauseReason);
+            if (!offline)
+            {
+                text = "Paused \u00b7 " + pauseReason;
+            }
+            if (snapshot != null)
+            {
+                if (offline)
+                {
+                    text = "Offline \u00b7 Last seen " + AnalysisChart.time(snapshot.now, "HH:mm");
+                }
+                tip = "Last seen " + AnalysisChart.time(snapshot.now, "d MMM yyyy HH:mm:ss");
+            }
+        }
+        status.setText(warning == null ? text : warning);
+        status.setForeground(warning == null ? ColorScheme.LIGHT_GRAY_COLOR : Color.YELLOW);
+        status.setToolTipText(warning == null ? tip
+            : "<html>" + (pauseReason == null ? "" : text + "<br>")
+                + "Check the RuneLite client log and access to .runelite/plugin-data/better-xp-tracker.<br>"
+                + "Back up the affected file before restoring it, then restart the plugin.</html>");
+    }
+
     private void refresh()
     {
         content.setVisible(snapshot != null && detailed);
         simple.setVisible(snapshot != null && !detailed);
+        updateStatus();
         if (snapshot == null)
         {
-            status.setText("Log in to track XP.");
-            status.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-            status.setToolTipText(null);
             return;
         }
         boolean playing = online.isSelected();
@@ -493,19 +547,13 @@ final class RollingXpPanel extends PluginPanel
         minutes.setEnabled(idle);
         if (analysis != null)
         {
+            analysis.setResetHandler(pauseReason == null ? resetAction : null);
             analysis.setSkillColors(prefs.colors());
             analysis.updateHistory(snapshot, playing, idle);
         }
-        long age = snapshot.now - snapshot.since;
-        status.setText(warning != null ? warning : "Tracking for " + duration(age));
-        status.setForeground(warning != null ? Color.YELLOW : ColorScheme.LIGHT_GRAY_COLOR);
-        status.setToolTipText(warning == null
-            ? "Only XP observed on this device counts. Periods roll forward in real time."
-            : "<html>Check the RuneLite client log and access to .runelite/plugin-data/better-xp-tracker.<br>"
-                + "Back up the affected file before restoring it, then restart the plugin.</html>");
         if (!detailed)
         {
-            simple.update(snapshot, selected, playing, idle, prefs);
+            simple.update(snapshot, selected, playing, idle, prefs, pauseReason == null);
             fitSkillList();
             return;
         }
@@ -515,11 +563,15 @@ final class RollingXpPanel extends PluginPanel
         double change = snapshot.trend(selected, focus, playing, idle);
         String delta = prefs.trends() && Double.isFinite(change) && !paused
             ? SkillRow.trendText(change) + "   " : "";
-        timer.setText(delta + (!playing ? "Real time" : !idle ? "Logged in"
+        timer.setText(pauseReason != null ? delta + duration(snapshot.duration(selected, focus, playing, idle))
+            : delta + (!playing ? "Real time" : !idle ? "Logged in"
             : paused ? "Paused" : "Active " + duration(snapshot.duration(selected, focus, true, true))));
-        timer.setToolTipText(paused ? "Timer resumes on the next XP gain." : "XP/h change vs previous period and time counted. Change the basis under Timers.");
+        timer.setToolTipText(pauseReason != null ? "Time counted for XP/h at the last update."
+            : paused ? "Timer resumes on the next XP gain."
+            : "XP/h change vs previous period and time counted. Change the basis under Timers.");
         timer.setForeground(paused ? XpChart.GOLD : ColorScheme.LIGHT_GRAY_COLOR);
         goals.updateHistory(snapshot, selected, playing, idle);
+        chart.setFrozen(pauseReason != null);
         chart.setOptions(distribution, prefs.comparison(), prefs.colors(), prefs.animations());
         chart.showData(snapshot, selected, focus, playing, idle, showRates);
         boolean compact = prefs.compact();
@@ -560,11 +612,12 @@ final class RollingXpPanel extends PluginPanel
             }
             count++;
             boolean open = expanded.contains(s);
+            row.setPinEnabled(pauseReason == null);
             row.setCompact(compact);
             row.setShowTrends(trends);
             row.setVirtualLevels(prefs.virtual());
             row.update(snapshot, selected, focus, playing, idle, pinned.contains(s), open, prefs.bars(), !prefs.colors(), goal);
-            SkillResetMenu.bind(row, snapshot, s, selected == Period.ALL_TIME ? null : this::changeReset);
+            SkillResetMenu.bind(row, snapshot, s, pauseReason != null || selected == Period.ALL_TIME ? null : resetAction);
             if (open)
             {
                 SkillDetails extra = details.computeIfAbsent(s, k ->
@@ -574,6 +627,7 @@ final class RollingXpPanel extends PluginPanel
                     return view;
                 });
                 extra.setVisible(true);
+                extra.setFrozen(pauseReason != null);
                 extra.setAnimations(prefs.animations());
                 extra.setVirtualLevels(prefs.virtual());
                 extra.update(snapshot, selected, playing, idle, !prefs.colors(), goal);
@@ -624,7 +678,7 @@ final class RollingXpPanel extends PluginPanel
 
     private void changeReset(String profile, Skill skill, boolean undo)
     {
-        if (resetHandler != null && profile.equals(profile()) && profile.equals(config.getRSProfileKey()))
+        if (pauseReason == null && resetHandler != null && profile.equals(profile()) && profile.equals(config.getRSProfileKey()))
         {
             resetHandler.change(profile, skill, undo);
         }
@@ -659,7 +713,7 @@ final class RollingXpPanel extends PluginPanel
             frame.setMinimumSize(new Dimension(780, 530));
             frame.setIconImage(ImageUtil.loadImageResource(getClass(), "icon.png"));
             analysis = new AnalysisPanel(icons, query);
-            analysis.setResetHandler(this::changeReset);
+            analysis.setResetHandler(pauseReason == null ? resetAction : null);
             frame.setContentPane(analysis);
             frame.pack();
             frame.setLocationRelativeTo(this);

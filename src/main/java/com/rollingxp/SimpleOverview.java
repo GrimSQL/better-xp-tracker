@@ -172,7 +172,7 @@ final class SimpleOverview extends JPanel
         scroll.setVisible(rows > 0);
     }
 
-    void update(History.Snapshot data, Period selected, boolean online, boolean idle, RollingXpConfig prefs)
+    void update(History.Snapshot data, Period selected, boolean online, boolean idle, RollingXpConfig prefs, boolean editable)
     {
         boolean colors = prefs.colors();
         period.setText(selected == Period.HOUR ? "Last hour" : selected.title());
@@ -195,8 +195,8 @@ final class SimpleOverview extends JPanel
                 continue;
             }
             visibleRows++;
-            top[i].update(data, selected, sorted[i], online, idle, colors);
-            SkillResetMenu.bind(top[i], data, sorted[i], selected == Period.ALL_TIME ? null : reset);
+            top[i].update(data, selected, sorted[i], online, idle, colors, editable);
+            SkillResetMenu.bind(top[i], data, sorted[i], !editable || selected == Period.ALL_TIME ? null : reset);
         }
         if (shownPeriod != selected || shownOrder != order || !java.util.Objects.equals(profile, data.profile()))
         {
@@ -216,7 +216,7 @@ final class SimpleOverview extends JPanel
                 latest = data.resetAt(skill);
             }
         }
-        undo.setVisible(recent != null && profile != null);
+        undo.setVisible(editable && recent != null && profile != null);
         if (recent != null)
         {
             undo.setText("Undo " + recent.getName() + " reset");
@@ -275,7 +275,7 @@ final class SimpleOverview extends JPanel
             });
         }
 
-        void update(History.Snapshot data, Period period, Skill skill, boolean online, boolean idle, boolean colors)
+        void update(History.Snapshot data, Period period, Skill skill, boolean online, boolean idle, boolean colors, boolean editable)
         {
             this.skill = skill;
             xp = data.gained(period, skill);
@@ -289,10 +289,10 @@ final class SimpleOverview extends JPanel
             gainText = "+" + SkillRow.compact(xp) + " XP";
             rateText = (timed ? SkillRow.compact(hourly) : "-") + " XP/h";
             String rate = timed ? AnalysisChart.number(hourly) + " XP/h" : "Waiting for timer";
-            String state = active ? "Active" : idle ? "Paused" : "Inactive";
+            String state = !editable ? "Paused" : active ? "Active" : idle ? "Paused" : "Inactive";
             setToolTipText("<html>" + summary + "<br>" + rate + "   " + state
                 + (data.resetIn(period, skill) ? "<br>Since reset at " + AnalysisChart.time(data.resetAt(skill), "d MMM HH:mm:ss") : "")
-                + (period == Period.ALL_TIME ? "<br>Click for all recorded XP" : "<br>Click for chart, right-click to reset") + "</html>");
+                + (period == Period.ALL_TIME ? "<br>Click for all recorded XP" : editable ? "<br>Click for chart, right-click to reset" : "<br>Click for chart") + "</html>");
             getAccessibleContext().setAccessibleName(summary + ", " + rate + ", " + state + ", open chart");
         }
 

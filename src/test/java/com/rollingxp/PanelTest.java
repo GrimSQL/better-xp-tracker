@@ -187,6 +187,9 @@ public class PanelTest
                 assertTrue(window.isResizable());
                 assertEquals(900, window.getContentPane().getWidth());
                 assertEquals(600, window.getContentPane().getHeight());
+                panel.updateHistory(s, null, "Offline");
+                assertTrue(find(window.getContentPane(), JPanel.class).stream()
+                    .noneMatch(row -> row.getComponentPopupMenu() instanceof SkillResetMenu));
                 assertSame(window, panel.prepareAnalysis(true, null));
                 assertEquals(1, find(window.getContentPane(), JTabbedPane.class).get(0).getSelectedIndex());
                 click(panel, "Simple");
@@ -260,6 +263,83 @@ public class PanelTest
             click(restored, "Skills");
             click(restored, "Tools");
             render(restored.getWrappedPanel(), "collapsed", 242, 380);
+        });
+    }
+
+    @Test public void frozenHistoryStaysBrowsableWithoutProfileEdits() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            ConfigManager config = mock(ConfigManager.class);
+            when(config.getRSProfileKey()).thenReturn("test");
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
+            panel.setResetHandler((profile, skill, undo) -> fail("Frozen reset"));
+            History.Snapshot s = demo().snapshot(7200_000, 5);
+            s.profile = "test";
+            panel.updateHistory(s, null);
+            JButton first = named(panel, "Top skill 1");
+            JMenuItem oldReset = (JMenuItem) first.getComponentPopupMenu().getComponent(0);
+            panel.updateHistory(s, null, "Offline");
+            JLabel status = find(panel, JLabel.class).stream()
+                .filter(l -> "Tracking status".equals(l.getName())).findFirst().orElseThrow();
+            assertTrue(status.isVisible());
+            assertEquals("Offline · Last seen " + AnalysisChart.time(s.now, "HH:mm"), status.getText());
+            assertTrue(status.getToolTipText().contains("1970"));
+            assertEquals("test", panel.profile());
+            assertNull(first.getComponentPopupMenu());
+            assertFalse(first.getToolTipText().contains("right-click"));
+            oldReset.doClick(0);
+            render(panel.getWrappedPanel(), "offline", 242, 380);
+            click(panel, "All periods");
+            click(panel, "Select 7 days");
+            click(panel, "Details");
+            click(panel, "Slayer");
+            assertNull(named(panel, "Slayer").getComponentPopupMenu());
+            assertFalse(named(panel, "Goals").isEnabled());
+            assertFalse(named(panel, "Edit Slayer goal").isEnabled());
+            assertFalse(named(panel, "Pin Slayer").isEnabled());
+            assertTrue(named(panel, "Records").isEnabled());
+            panel.updateHistory(s, null, "PvP Arena");
+            assertEquals("Paused · PvP Arena", status.getText());
+            render(panel.getWrappedPanel(), "frozen-details", 242, 580);
+            panel.updateHistory(s, null);
+            assertFalse(status.isVisible());
+            assertTrue(named(panel, "Pin Slayer").isEnabled());
+            assertTrue(named(panel, "Edit Slayer goal").isEnabled());
+            assertNotNull(named(panel, "Slayer").getComponentPopupMenu());
+            panel.updateHistory(null, null, "PvP Arena");
+            assertEquals("Paused · PvP Arena", status.getText());
+            render(panel.getWrappedPanel(), "arena", 225, 85);
+        });
+    }
+
+    @Test public void restoredHistoryKeepsOfflineSelectionUntilProfileSettingsAreAvailable() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            assertTrue(RuneLiteLAF.setup());
+            ConfigManager config = mock(ConfigManager.class);
+            when(config.getConfig(RollingXpConfig.class)).thenReturn(new RollingXpConfig()
+            {
+                @Override public boolean detailed() { return true; }
+                @Override public boolean rememberSkill() { return true; }
+            });
+            RollingXpPanel panel = new RollingXpPanel(new SkillIconManager(), config);
+            History.Snapshot s = demo().snapshot(7200_000, 5);
+            s.profile = "test";
+            panel.updateHistory(s, null, "Offline");
+            click(panel, "Slayer");
+            panel.updateHistory(s, null, "PvP Arena");
+            JComboBox<?> skill = find(panel, JComboBox.class).stream()
+                .filter(box -> "Skill".equals(box.getAccessibleContext().getAccessibleName())).findFirst().orElseThrow();
+            assertEquals("Slayer", skill.getSelectedItem());
+            when(config.getRSProfileKey()).thenReturn("test");
+            when(config.getRSProfileConfiguration("rollingxp", "lastSkill")).thenReturn("MAGIC");
+            when(config.getRSProfileConfiguration("rollingxp", "pinned")).thenReturn("SLAYER");
+            panel.updateHistory(s, null);
+            assertEquals("Magic", skill.getSelectedItem());
+            assertTrue(named(panel, "Unpin Slayer").isEnabled());
         });
     }
 

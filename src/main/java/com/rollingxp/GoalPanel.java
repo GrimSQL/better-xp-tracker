@@ -46,6 +46,7 @@ final class GoalPanel extends JPanel
     private Period period;
     private boolean online;
     private boolean pause;
+    private boolean readOnly;
 
     GoalPanel(ConfigManager config, SkillIconManager icons, Runnable onChange)
     {
@@ -157,12 +158,19 @@ final class GoalPanel extends JPanel
         return "goal" + s.name();
     }
 
+    void setReadOnly(boolean readOnly)
+    {
+        this.readOnly = readOnly;
+        save.setEnabled(!readOnly && data != null && data.profile() != null);
+    }
+
     void updateHistory(History.Snapshot snapshot, Period period, boolean online, boolean pause)
     {
         this.period = period;
         this.online = online;
         this.pause = pause;
-        if (snapshot != null && !Objects.equals(snapshot.profile(), config.getRSProfileKey()))
+        boolean cached = readOnly && data != null && snapshot != null && Objects.equals(data.profile(), snapshot.profile());
+        if (!cached && snapshot != null && !Objects.equals(snapshot.profile(), config.getRSProfileKey()))
         {
             snapshot = null;
         }
@@ -218,7 +226,7 @@ final class GoalPanel extends JPanel
     private void save()
     {
         Skill s = selected();
-        if (data == null || data.profile() == null || !data.profile().equals(config.getRSProfileKey()))
+        if (readOnly || data == null || data.profile() == null || !data.profile().equals(config.getRSProfileKey()))
         {
             return;
         }
@@ -267,7 +275,7 @@ final class GoalPanel extends JPanel
         Skill s = selected();
         Goal goal = goals.getOrDefault(s, Goal.NEXT);
         Goal.Progress p = data == null ? null : goal.progress(data, s);
-        save.setEnabled(data != null && data.profile() != null);
+        save.setEnabled(!readOnly && data != null && data.profile() != null);
         rateRow.setVisible(p != null && p.requiredRate > 0);
         active.setForeground(p != null && p.reached ? XpChart.MINT : Color.WHITE);
         active.setText(p == null ? "Waiting for skill XP" : p.label.endsWith(" XP") ? p.label

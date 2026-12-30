@@ -67,6 +67,13 @@ final class SkillDetails extends JPanel
         add(chart);
     }
 
+    void setFrozen(boolean frozen)
+    {
+        chart.setFrozen(frozen);
+        edit.setEnabled(!frozen);
+        edit.setVisible(!frozen);
+    }
+
     private Metric line(String label, String hint)
     {
         Metric metric = new Metric(label, hint);

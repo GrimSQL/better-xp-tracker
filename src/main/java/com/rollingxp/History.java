@@ -103,6 +103,18 @@ final class History
 
     Snapshot snapshot(long now, int pauseMinutes, int[] currentXp)
     {
+        return snapshot(now, pauseMinutes, currentXp, active);
+    }
+
+    // Preserve the last skill ordering without reopening a session or running a timer.
+    Snapshot frozen(long now, int pauseMinutes, int[] currentXp)
+    {
+        Session last = sessions.isEmpty() ? null : sessions.get(sessions.size() - 1);
+        return snapshot(now, pauseMinutes, currentXp, last);
+    }
+
+    private Snapshot snapshot(long now, int pauseMinutes, int[] currentXp, Session displayed)
+    {
         resets.values().removeIf(t -> t <= now - RESET_RETENTION);
         Snapshot result = new Snapshot(currentXp, archive.snapshot(), now, resets);
         result.pauseMinutes = pauseMinutes;
@@ -120,10 +132,10 @@ final class History
             Gain last = series.entries.get(to - 1);
             long reset = cutoff(entry.getKey());
             result.lastGain[column] = last.time;
-            result.running[column] = last.time > reset && last.session == active && now - last.time < series.timeout;
+            result.running[column] = last.time > reset && last.session == displayed && now - last.time < series.timeout;
             if (result.running[column])
             {
-                long from = Math.max(reset, Math.max(now - 60_000, active.start - 1));
+                long from = Math.max(reset, Math.max(now - 60_000, displayed.start - 1));
                 result.recentXp[column] = series.total(to) - series.total(series.through(from));
             }
         }

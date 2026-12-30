@@ -18,6 +18,20 @@ Click **Last hour** to compare all twelve periods. Choose a row to update the gr
 
 **30 days** covers the most recent 30 days. **All time** covers all XP recorded by this plugin for this character, including past sessions. Its XP/h uses the selected timer mode starting when tracking began. Choose either period in the sidebar or the analysis window. All time has no previous period to compare.
 
+### Reviewing a session offline
+
+After logout, **Offline** shows the last recorded time. Hover for the date. XP, XP/h, active skill order and rolling windows stay at that instant. Browse periods, charts, analysis, records and history as usual. Reset, undo, pin and goal edits are disabled until tracking resumes. On login the windows catch up to real time, and the tracker establishes a fresh XP baseline.
+
+After the first successful save with 1.2.4, reopening RuneLite displays the last tracked character on this device before login. This view is visible to anyone using the same local RuneLite installation. A small local file named `last-session` stores the profile key, timestamp and skill XP. Existing per-profile history files keep their format.
+
+![Last recorded session](docs/offline.png)
+
+### World changes
+
+Tracking pauses on PvP Arena, beta, no-save, tournament and Quest Speedrunning worlds. The last tracked session stays visible. Ordinary PvP worlds count normally. Leagues and Deadman use RuneLite's separate character profiles.
+
+The tracker waits for the world and profile to settle and for Hitpoints XP to load. During the first five updates after establishing a baseline, temporary zeros for previously trained skills are ignored. An increase of 10 million XP or more in one skill on a single update during this short window sets a new baseline for that skill. Other gains still count. This safeguard only affects new samples.
+
 ### Starting a fresh measurement
 
 Right-click a skill in **Simple**, **Details** or the analysis window and choose **Reset** when you switch training methods. XP gained, XP/h and estimated actions for that skill start over across all eleven rolling periods. All time always includes the full history. Each period still rolls forward as usual. The reset is saved for this character. Total XP, the full XP distribution, other skills, goals, history and records stay intact.
@@ -51,7 +65,7 @@ Pick a skill from the dropdown to filter the table or click a skill row to open 
 
 ## Timers
 
-The last 5, 15 and 30 minutes, 1, 3, 6, 12 and 24 hours, and 3, 7 and 30 days always follow real time. Gains expire individually as they leave each window. There is no midnight reset.
+While tracking, the last 5, 15 and 30 minutes, 1, 3, 6, 12 and 24 hours, and 3, 7 and 30 days always follow real time. Gains expire individually as they leave each window. There is no midnight reset.
 
 | Logged-in time only | Auto-pause | Time used for XP/h |
 | --- | --- | --- |
